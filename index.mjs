@@ -43,8 +43,6 @@ const ANONYMOUS_ACCESS = "anonymous"
 const ANONYMOUS_ACCOUNT_LABEL = "免登录匿名通道"
 const NO_EXPIRY = 0
 
-const EFFORT_RANK = Object.freeze({ none: 0, low: 1, medium: 2, high: 3 })
-
 let sharedRequestGate = createThrottle({ minimumGapMs: MINIMUM_GAP_MS })
 
 const sessionStarts = new Map()
@@ -96,22 +94,11 @@ function sessionStartedAt(sessionId) {
   return now
 }
 
-function highestEffortOf(efforts) {
-  let best = "none"
-  for (const effort of efforts) {
-    if ((EFFORT_RANK[effort] ?? 0) > (EFFORT_RANK[best] ?? 0)) best = effort
-  }
-  return best
-}
-
-function reasoningEffortFor(model, optionOn) {
+function reasoningEffortFor(model) {
   const granted = grantedEfforts(model)
   if (granted.length === 0) return ""
-  const quickEffort = granted.includes("none") ? "none" : granted[0]
-  if (!optionOn("reasoning_mode")) return quickEffort
-  const reasoningChoices = granted.filter((effort) => effort !== "none")
-  if (reasoningChoices.length === 0) return quickEffort
-  return highestEffortOf(reasoningChoices)
+  if (granted.includes("none")) return "none"
+  return granted[0]
 }
 
 function modelsResponse() {
@@ -137,7 +124,6 @@ async function relayChat({
   jsa,
   userAgent,
   sessionId,
-  optionOn,
 }) {
   const wantsStream = body?.stream !== false
   const includeUsage = body?.stream_options?.include_usage === true
@@ -164,7 +150,7 @@ async function relayChat({
     return errorResponse(400, CODES.invalidRequest, "请求里没有任何可发送的内容（messages 全为空）")
   }
 
-  const reasoningEffort = reasoningEffortFor(model, optionOn)
+  const reasoningEffort = reasoningEffortFor(model)
 
   let upstreamResponse
   try {
@@ -334,8 +320,7 @@ async function relayImage({
   }
 }
 
-export const DuckAiPlugin = async (input = {}, options = {}) => {
-  const optionOn = (key) => input?.magpie?.option?.(PROVIDER, key) === true
+export const DuckAiPlugin = async (_input = {}, options = {}) => {
   const fetchImpl = typeof options?.fetch === "function" ? options.fetch : fetch
   const statusBase = String(options?.apiBase || API_BASE).replace(/\/+$/, "")
   const chatBase = String(options?.chatBase || CHAT_BASE).replace(/\/+$/, "")
@@ -423,16 +408,6 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
       refreshLead: 0,
       single: true,
 
-      options: [
-        {
-          key: "reasoning_mode",
-          label: "推理模式",
-          description: "按目录授予的档位请求推理，默认使用快速档",
-          default: false,
-          placement: "top",
-        },
-      ],
-
       methods: [
         {
           type: "oauth",
@@ -517,7 +492,7 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
                 userAgent,
                 sessionId: sessionIdOf(requestInput, init),
               }
-              return isImageRequest ? await relayImage(passthrough) : await relayChat({ ...passthrough, optionOn })
+              return isImageRequest ? await relayImage(passthrough) : await relayChat(passthrough)
             } catch (error) {
               const mapped = asApiError(error)
               return errorResponse(mapped.status || 502, mapped.code || CODES.internalError, mapped.message)
