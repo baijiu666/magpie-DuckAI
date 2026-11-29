@@ -1,0 +1,55 @@
+{
+  "name": "magpie-duckai",
+  "version": "0.1.0",
+  "description": "magpie-DuckAI：把 duck.ai 的匿名对话通道接进 magpie —— 6 个免登录模型、免账号、免 API key。",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "src",
+    "README.md",
+    "AGENTS.md",
+    "HANDOFF.md",
+    "ERROR-CODES.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "registry-entry.json",
+    "tests",
+    "scripts"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "opencode",
+    "opencode-auth",
+    "opencode-plugin",
+    "provider",
+    "duckai",
+    "duck.ai",
+    "duckduckgo",
+    "anonymous",
+    "free"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "magpie": {
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjMwIiBmaWxsPSIjREU1ODMzIi8+PGNpcmNsZSBjeD0iNTIiIGN5PSI1NCIgcj0iMjIiIGZpbGw9IiNGRkZGRkYiLz48Y2lyY2xlIGN4PSI2MCIgY3k9IjQ4IiByPSI0IiBmaWxsPSIjREU1ODMzIi8+PHBhdGggZD0iTTcyIDYwIDEwNCA0NiA3NCA3NFoiIGZpbGw9IiNGRkM1NDIiLz48cGF0aCBkPSJNMjggMTA0YzQtMTggMTgtMzAgMzQtMzBzMzAgMTIgMzQgMzBaIiBmaWxsPSIjRkZGRkZGIiBvcGFjaXR5PSIuOSIvPjwvc3ZnPg==",
+    "name": "Duck.ai",
+    "maxConcurrency": 1
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node scripts/check.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baijiu666/magpie-DuckAI.git"
+  },
+  "homepage": "https://github.com/baijiu666/magpie-DuckAI#readme",
+  "bugs": {
+    "url": "https://github.com/baijiu666/magpie-DuckAI/issues"
+  }
+}

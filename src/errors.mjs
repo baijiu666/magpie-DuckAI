@@ -1,0 +1,277 @@
+export const CODES = Object.freeze({
+  invalidRequest: "invalid_request",
+  modelNotFound: "model_not_found",
+  rateLimited: "rate_limited",
+  signInRequired: "sign_in_required",
+  upstreamUnavailable: "upstream_unavailable",
+  upstreamTimeout: "upstream_timeout",
+  upstreamError: "upstream_error",
+  internalError: "internal_error",
+  notImplemented: "not_implemented",
+})
+
+export class ApiError extends Error {
+  constructor(message, { status = 0, code = "", internal = false, keepSignIn = false } = {}) {
+    super(String(message ?? ""))
+    this.name = "ApiError"
+    this.status = status
+    this.code = code
+    this.internal = internal
+    this.keepSignIn = keepSignIn
+  }
+}
+
+export function asApiError(error, fallbackMessage = "插件内部错误") {
+  if (error instanceof ApiError) return error
+  const message = error?.message ?? String(error ?? fallbackMessage)
+  if (error?.name === "AbortError" || error?.name === "TimeoutError") {
+    return new ApiError(`等待上游超时：${message}`, { status: 504, code: CODES.upstreamTimeout })
+  }
+  const status = Number(error?.status) || 0
+  if (status >= 400) {
+    const code = Object.values(CODES).includes(error?.code) ? error.code : ""
+    return new ApiError(message, { status, code, keepSignIn: error?.keepSignIn === true })
+  }
+  return new ApiError(message, { status: 502, code: CODES.internalError, internal: true })
+}
+
+export function errorResponse(status, code, message, headers = {}) {
+  const payload = {
+    error: {
+      message: String(message ?? ""),
+      type: "upstream_error",
+      code,
+      status,
+    },
+  }
+  const out = { "content-type": "application/json; charset=utf-8", ...headers }
+  if ((status === 401 || status === 403) && out["x-magpie-sign-in"] === undefined) {
+    out["x-magpie-sign-in"] = "kept"
+  }
+  return new Response(JSON.stringify(payload), { status, headers: out })
+}
+
+export function errorFrame(error) {
+  const err = asApiError(error)
+  const status = Number(err.status) || 502
+  const payload = {
+    error: {
+      message: err.message,
+      type: "upstream_error",
+      code: err.code || (status >= 500 ? CODES.upstreamUnavailable : CODES.upstreamError),
+      status,
+    },
+  }
+  return `data: ${JSON.stringify(payload)}\n\n`
+}
+
+export function parseUpstreamBody(text) {
+  const raw = String(text ?? "").trim()
+  const empty = { raw: "", type: "", status: 0, message: "", overrideCode: "", retriable: undefined, json: null }
+  if (!raw) return empty
+  if (raw.startsWith("{") || raw.startsWith("[")) {
+    let json
+    try {
+      json = JSON.parse(raw)
+    } catch {
+      return { ...empty, raw, message: raw.slice(0, 400) }
+    }
+    if (json && typeof json === "object" && !Array.isArray(json)) {
+      const status = Number(json.status) || 0
+      const type = typeof json.type === "string" ? json.type : ""
+      const overrideCode = typeof json.overrideCode === "string" ? json.overrideCode : String(json.overrideCode ?? "")
+      const message =
+        (typeof json.error === "string" && json.error) ||
+        (typeof json.error?.message === "string" && json.error.message) ||
+        (typeof json.message === "string" && json.message) ||
+        (typeof json.detail === "string" && json.detail) ||
+        (typeof json.reason === "string" && json.reason) ||
+        ""
+      const code =
+        (typeof json.code === "string" && json.code) || (typeof json.error?.code === "string" && json.error.code) || ""
+      return {
+        raw,
+        type,
+        status,
+        message,
+        code,
+        overrideCode,
+        retriable: typeof json.retriable === "boolean" ? json.retriable : undefined,
+        json,
+      }
+    }
+  }
+  return { ...empty, raw, message: raw.slice(0, 400) }
+}
+
+const INPUT_LIMIT_TYPES = new Set(["ERR_INPUT_LIMIT", "ERR_SELECTION_INPUT_LIMIT"])
+
+const RATE_LIMIT_TYPES = new Set([
+  "ERR_OUTPUT_LIMIT",
+  "ERR_CONVERSATION_LIMIT",
+  "ERR_USER_LIMIT",
+  "ERR_ACCOUNT_LIMIT",
+  "ERR_RATE_LIMIT",
+  "ERR_VOICE_LIMIT",
+  "ERR_SERVICE_LIMIT",
+  "ERR_DICTATION_SERVER",
+])
+
+const REFUSAL_TYPES = new Set(["ERR_REFUSAL", "ERR_MODERATION_FLAG", "ERR_MODERATION_UNAVAILABLE"])
+
+const BROKEN_UPSTREAM_TYPES = new Set([
+  "ERR_UNKNOWN",
+  "ERR_UPSTREAM",
+  "ERR_SERVICE_UNAVAILABLE",
+  "ERR_SERVICE_OFFLINE",
+  "ERR_EMPTY_RESPONSE",
+  "ERR_RESPONSE_PARSING",
+])
+
+function upstreamDetailOf(body, status) {
+  const parts = []
+  if (body.type) parts.push(body.type)
+  if (body.overrideCode) parts.push(`overrideCode=${body.overrideCode}`)
+  if (body.message) parts.push(body.message)
+  const detail = parts.join(" ")
+  return detail || `HTTP ${status}`
+}
+
+export function classifyUpstream(status, text, { model = "" } = {}) {
+  const body = parseUpstreamBody(text)
+  const upstreamType = body.type
+  const detail = upstreamDetailOf(body, status)
+  const modelNote = model ? `（请求的模型：${model}）` : ""
+
+  if (upstreamType === "ERR_CHALLENGE") {
+    return {
+      status: 429,
+      code: CODES.rateLimited,
+      message: `Duck.ai 要求重新通过人机校验，这次请求没有带上有效的校验值：${detail}${modelNote}。插件会重新取一次校验值；连续失败说明上游改了校验算法，请等插件更新。`,
+    }
+  }
+
+  if (upstreamType === "ERR_BN_LIMIT") {
+    return {
+      status: 429,
+      code: CODES.rateLimited,
+      message: `Duck.ai 的机器人防护拒绝了这次请求：${detail}${modelNote}。这是按出口 IP 的拦截，不是账号或插件的问题；换一条出口线路或等几分钟再试。`,
+    }
+  }
+
+  if (INPUT_LIMIT_TYPES.has(upstreamType)) {
+    return {
+      status: 400,
+      code: CODES.invalidRequest,
+      message: `上游拒收这段输入（太长或格式不支持）：${detail}${modelNote}`,
+    }
+  }
+
+  if (RATE_LIMIT_TYPES.has(upstreamType)) {
+    return {
+      status: 429,
+      code: CODES.rateLimited,
+      message: `上游用量或频率受限：${detail}${modelNote}。稍后重试。`,
+    }
+  }
+
+  if (upstreamType.startsWith("ERR_MODEL")) {
+    return {
+      status: 404,
+      code: CODES.modelNotFound,
+      message: `Duck.ai 不提供这个模型（或该模型不再免登录可用）：${detail}${modelNote}`,
+    }
+  }
+
+  if (upstreamType === "ERR_COUNTRY_NOT_SUPPORTED") {
+    return {
+      status: 403,
+      code: CODES.signInRequired,
+      keepSignIn: true,
+      message: `Duck.ai 不向当前出口地区提供服务：${detail}。请换一条出口线路。`,
+    }
+  }
+
+  if (REFUSAL_TYPES.has(upstreamType)) {
+    return {
+      status: 400,
+      code: CODES.invalidRequest,
+      message: `上游拒绝回答这段内容：${detail}${modelNote}`,
+    }
+  }
+
+  if (upstreamType === "ERR_BAD_REQUEST") {
+    return {
+      status: 400,
+      code: CODES.invalidRequest,
+      message: `上游认为请求不合法：${detail}${modelNote}`,
+    }
+  }
+
+  if (BROKEN_UPSTREAM_TYPES.has(upstreamType)) {
+    return {
+      status: 503,
+      code: CODES.upstreamUnavailable,
+      message: `上游这一轮没有产出可用回答：${detail}${modelNote}。稍后重试。`,
+    }
+  }
+
+  if (status === 401 || status === 403) {
+    return {
+      status: 403,
+      code: CODES.signInRequired,
+      keepSignIn: true,
+      message: `上游拒绝了匿名请求：${detail}${modelNote}`,
+    }
+  }
+
+  if (status === 400 || status === 413) {
+    return { status: 400, code: CODES.invalidRequest, message: `上游返回 HTTP ${status}：${detail}${modelNote}` }
+  }
+
+  if (status === 404) {
+    return { status: 404, code: CODES.modelNotFound, message: `上游返回 HTTP 404：${detail}${modelNote}` }
+  }
+
+  if (status === 418 || status === 429) {
+    return {
+      status: 429,
+      code: CODES.rateLimited,
+      message: `上游限流或拦截了这次请求（HTTP ${status}）：${detail}${modelNote}。稍后重试。`,
+    }
+  }
+
+  if (status >= 500) {
+    return {
+      status: 503,
+      code: CODES.upstreamUnavailable,
+      message: `Duck.ai 上游暂时不可用（HTTP ${status}）：${detail}`,
+    }
+  }
+
+  return {
+    status: 502,
+    code: CODES.upstreamError,
+    message: `Duck.ai 上游返回无法归类的结果（HTTP ${status}）：${detail}`,
+  }
+}
+
+export function looksLikeErrorJson(text) {
+  const raw = String(text ?? "").trimStart()
+  if (!raw.startsWith("{")) return null
+  const body = parseUpstreamBody(raw)
+  if (!body.json) return null
+  if (body.type.startsWith("ERR_") || body.json.action === "error") return classifyUpstream(Number(body.status) || 502, raw)
+  return null
+}
+
+export function errorFromFrame(frameBody) {
+  const raw = typeof frameBody === "string" ? frameBody : JSON.stringify(frameBody ?? {})
+  const body = parseUpstreamBody(raw)
+  const mapped = classifyUpstream(Number(body.status) || 502, raw)
+  return new ApiError(mapped.message, {
+    status: mapped.status,
+    code: mapped.code,
+    keepSignIn: mapped.keepSignIn === true,
+  })
+}
