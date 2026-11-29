@@ -42,7 +42,8 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "probe": "node scripts/probe-live.mjs"
   },
   "repository": {
     "type": "git",

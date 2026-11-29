@@ -8,6 +8,8 @@ export const API_BASE = "https://duckduckgo.com"
 
 export const BASE = API_BASE
 
+export const CHAT_BASE = "https://duck.ai"
+
 export const SDK = "@ai-sdk/openai-compatible"
 
 export const UA =
@@ -29,13 +31,17 @@ export const CATALOGUE_TIMEOUT_MS = 20_000
 
 export const CATALOGUE_STALE_MS = 600_000
 
-export const CHALLENGE_STALE_MS = 300_000
+export const CHALLENGE_TIMEOUT_MS = 1_000
 
-export const CHALLENGE_TIMEOUT_MS = 5_000
+export const CHALLENGE_ATTEMPTS = 3
 
 export const MINIMUM_GAP_MS = 2_000
 
-export const COOLDOWN_MS = 60_000
+export const RATE_LIMIT_BASE_MS = 60_000
+
+export const RATE_LIMIT_CAP_MS = 1_800_000
+
+export const CLIENT_REJECTED_FLOOR_MS = 1_800_000
 
 export const MAX_MESSAGE_CHARS = 30_000
 

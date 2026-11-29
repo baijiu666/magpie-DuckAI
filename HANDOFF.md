@@ -36,26 +36,49 @@
    `claude-haiku-5-5`、`tinfoil/gpt-oss-120b`、`tinfoil/gemma4-31b`），`mistral-small-2603` 标 `false`。
    task-4 的自查脚本**不要**照抄 DeepAI 的「顶层 reasoning 必须为 false」那条断言。
 6. **`toolcall` 恒为 `false`**：本站工具由服务端自己决定，不是 OpenAI tools 通道。
-7. **端点**：目录用 `https://duckduckgo.com/duckchat/v1/models`；status 与 chat 的**主机**待
-   recon（task-6）确认后再定，目前都走 `https://duckduckgo.com`。
-8. **挑战缓存**：模块级一份 `x-vqd-hash-1`，TTL 5 分钟，成功对话响应回的新值会覆盖它。
-   task-6 会改成每次对话请求都取新挑战。
-9. **`chat.headers`** 把 `input.sessionID` 写进 `x-duckai-session`，`loader.fetch` 读回它，
-   用来给同一会话累计 `x-fe-signals` 的 `start`。
-10. **`maxConcurrency` 是 1**：上游按出口 IP 拦截，并发只会更快被拦。
-11. **凭据**：没有账号。`method: oauth` 只做「启用」，`url: ""` + `opened: true`，
+7. **端点**（recon PROVEN）：status 与目录走 `https://duckduckgo.com`；**对话走
+   `https://duck.ai/duckchat/v1/chat`**，带 `origin`/`referer` `https://duck.ai`。
+   插件选项 `apiBase` 改 status/目录主机，`chatBase` 改对话主机，`siteBase` 改取 fe-version 的主机。
+8. **校验值**：每个对话请求用一次，绝不复用同一个值。上一次成功响应回的 `x-vqd-hash-1` 存成
+   “已轮换值”，下次请求优先用它（这是客户端行为，也是 recon 的要求）；没有轮换值时才取新挑战。
+   挑战脚本执行失败会重新取一只新挑战，最多 3 次（含首次），再失败才报错。
+9. **`x-fe-version`**：默认从 `https://duck.ai/` HTML 的 `data-version-tag` + `data-version-sha`
+   现取（缓存 24 小时，失败就退回常量），这样前端发版后插件不用跟着改。注入 `fetch` 时默认关闭发现
+   （测试不联网），可用 `discoverFeVersion` 强制开关，`feVersion` 可直接写死。
+10. **`chat.headers`** 把 `input.sessionID` 写进 `x-duckai-session`，`loader.fetch` 读回它，
+    用来给同一会话累计 `x-fe-signals` 的 `start`。
+11. **`maxConcurrency` 是 1**：串行闸门 + 最小间隔 2 秒 + 失败退避。
+12. **失败退避**（recon 要求）：`429`/`5xx` 走指数退避（基 60 秒、封顶 30 分钟，带抖动）；
+    `ERR_BN_LIMIT` 额外把下限提到 30 分钟（全抖动到 60 分钟）。冷却期内请求会被闸门挡住。
+13. **凭据**：没有账号。`method: oauth` 只做「启用」，`url: ""` + `opened: true`，
     `callback()` 回 `{type:"success", access, refresh, expires:0, accountId, uid}`，`refresh()` 返回 `undefined`，
     不提供 `checkin`。
 
-## 三、已知缺口（task-6 / recon）
+## 三、task-6 已按 recon 改掉的事实
 
-1. 十份真实挑战有 5 份在当前 DOM 影子上抛错（`querySelector` / `toString` 相关）。
-   影子需要真实类原型与 NodeList。失败时要重取一次新挑战再试。
-2. 成功帧的正文形状是 GUESSED：`readFrame` 同时接受顶层字符串与嵌套 `content` part 数组。
-3. 对话主机、`x-fe-version` 取值、`durableStream` 是否要发，按 recon spec 定。
-4. `ERR_BN_LIMIT` 现在归 429 `rate_limited`；recon 建议单独一个错误码并给更长冷却。
+1. 对话主机从 `duckduckgo.com` 改为 `duck.ai`，并补齐 `x-fe-signals`、`x-duckai-consent-purposes`、
+   `x-duckai-tool-approval`、`x-duckai-continuation`、`x-duckai-response-id` 这些入口 attestation 头。
+2. 请求体补上 `canUseWebSearch`、`canUploadFiles`，并**去掉 `durableStream`**（没有对话公钥）。
+3. DOM 影子重写：真实类原型（`Element`/`HTMLElement`/`HTMLDivElement`/`HTMLIFrameElement`/
+   `HTMLBodyElement`）、`NodeList` 类、`Window` 的 `Symbol.toStringTag`、`style.cssText`、
+   `document.body.children` 实时长度、`window.top.document.querySelector('#jsa')`、
+   `iframe.srcdoc` + `contentWindow`、`window.parseInt` 等标准全局。
+   **12/12 份抓到的挑战全部跑通**（改前 7/12）。
+4. 挑战每次对话请求现取；成功响应的轮换值留给下一轮。
+5. `418 ERR_BN_LIMIT`（`d0d7` / `8e04`）改为独立错误码 `upstream_client_rejected` + 502 +
+   长冷却，不再当成限流，也不再暗示是用户网络问题。
+6. `[LIMIT_CONVERSATION]` 加入控制帧标记；`409 continuation-restart-required` 给出明确错误。
+7. 新增 `scripts/probe-live.mjs`（真机一发，打印状态、前几帧、归一后的错误）。
 
-## 四、task-4 必须覆盖
+## 四、仍然没定的事
+
+1. 成功帧的正文形状仍是 GUESSED：`readFrame` 同时接受顶层 `message` 字符串与嵌套 `content`。
+2. 图片/文件上传端点没有找到，所以本插件不声称支持附件。
+3. 真实出口的 418 是**客户端指纹**被拦（recon 用同机浏览器对照证明不是 IP 问题）。我们实测
+   `x-fe-version` 是当天的正确值，因此 `8e04` 也不是版本过期；Node 复现不出浏览器的 TLS/JA3/
+   HTTP2/`sec-*` 指纹。插件能做的是如实报错 + 长冷却。
+
+## 五、task-4 必须覆盖
 
 1. `node --test`：假上游（`node:http` 监听 127.0.0.1:0）覆盖 status / models / chat 三条路由，
    挑战源用 `_research/duckai/capture/challenges/challenge-01.js` 这类真源码。
@@ -65,5 +88,7 @@
 3. `scripts/check.mjs`：照 `magpie-DeepAI/scripts/check.mjs` 的八组，但模型断言按上面第 5、6 条改。
 4. `scripts/probe-live.mjs`：真机打一发，打印状态、前几帧与归一后的错误。
 5. `README.md`、`CHANGELOG.md`、`ERROR-CODES.md`（`CODES` 里每个值都要有记录）。
+   `CODES` 有十个键，比 DeepAI 多一个 `clientRejected: "upstream_client_rejected"`
+   （418 `ERR_BN_LIMIT` 用 502 配它）。自查脚本要按这个键集断言。
 6. `ERROR-CODES.md` 要写明：错误体是 `{"error":{message,type,code,status}}`；401/403 带
    `X-Magpie-Sign-In: kept`；502 不会被宿主重试。

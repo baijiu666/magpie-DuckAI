@@ -3,7 +3,7 @@ import { errorFrame, errorFromFrame } from "./errors.mjs"
 const encoder = new TextEncoder()
 
 const CONTROL_MARKER_PATTERN =
-  /\[(?:PING|DONE|CHAT_TITLE(?::[^\]]*)?|FIXED_COST_WINDOW_USAGE(?::[^\]]*)?|SUMMARY_REFRESH_HINT(?::[^\]]*)?)\]/g
+  /\[(?:PING|DONE|LIMIT_CONVERSATION(?::[^\]]*)?|CHAT_TITLE(?::[^\]]*)?|FIXED_COST_WINDOW_USAGE(?::[^\]]*)?|SUMMARY_REFRESH_HINT(?::[^\]]*)?)\]/g
 
 const EMPTY_ANSWER_NOTE = "（Duck.ai 上游这次没有返回文本内容）"
 

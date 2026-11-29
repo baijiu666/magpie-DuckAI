@@ -1,10 +1,11 @@
 import vm from "node:vm"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import {
   API_BASE,
+  CHALLENGE_ATTEMPTS,
   CHALLENGE_HEADER,
-  CHALLENGE_STALE_MS,
   CHALLENGE_TIMEOUT_MS,
+  CHAT_BASE,
   CHAT_PATH,
   FE_VERSION,
   MODELS_PATH,
@@ -22,77 +23,393 @@ function normaliseInnerHtml(html) {
   return String(html).replace(/<\/br\s*>/gi, "<br>")
 }
 
-function countTags(html) {
+function tagNamesOf(html) {
   const found = String(html).match(/<([a-zA-Z][a-zA-Z0-9-]*)(?:\s[^>]*)?\/?>/g)
-  return found ? found.length : 0
+  if (!found) return []
+  return found.map((tag) => {
+    const name = /^<([a-zA-Z][a-zA-Z0-9-]*)/.exec(tag)?.[1] ?? "div"
+    return name.toLowerCase()
+  })
 }
 
-function createElementMock(tagName) {
-  const element = { tagName: String(tagName ?? "").toUpperCase(), nodeType: 1, style: {} }
-  let html = ""
-  Object.defineProperty(element, "innerHTML", {
-    get() {
-      return html
-    },
-    set(value) {
-      html = normaliseInnerHtml(value)
-    },
-    configurable: true,
-  })
-  element.querySelectorAll = (selector) => {
-    const length = String(selector) === "*" ? countTags(html) : 0
-    return { length, item: () => null, forEach: () => {} }
+function stripTags(html) {
+  return String(html).replace(/<[^>]*>/g, "")
+}
+
+class NodeList {
+  constructor(items = []) {
+    this.items = items
   }
-  const layoutMetrics = [
-    "offsetWidth",
-    "offsetHeight",
-    "scrollHeight",
-    "scrollWidth",
-    "clientWidth",
-    "clientHeight",
-    "offsetTop",
-    "offsetLeft",
-  ]
-  for (const metric of layoutMetrics) {
-    Object.defineProperty(element, metric, {
-      get() {
-        return 1
-      },
-      configurable: true,
-    })
+
+  get length() {
+    return this.items.length
   }
-  element.getBoundingClientRect = () => {
+
+  item(index) {
+    return this.items[index] ?? null
+  }
+
+  forEach(callback) {
+    this.items.forEach((item, index) => callback(item, index))
+  }
+
+  entries() {
+    return this.items.entries()
+  }
+
+  [Symbol.iterator]() {
+    return this.items[Symbol.iterator]()
+  }
+}
+
+class StyleDeclaration {
+  constructor() {
+    this.properties = {}
+  }
+
+  get cssText() {
+    return Object.entries(this.properties)
+      .map(([name, value]) => `${name}:${value};`)
+      .join("")
+  }
+
+  set cssText(value) {
+    this.properties = {}
+    for (const declaration of String(value ?? "").split(";")) {
+      const separator = declaration.indexOf(":")
+      if (separator <= 0) continue
+      const name = declaration.slice(0, separator).trim()
+      const propertyValue = declaration.slice(separator + 1).trim()
+      if (name) this.properties[name] = propertyValue
+    }
+  }
+
+  getPropertyValue(name) {
+    return this.properties[String(name)] ?? ""
+  }
+
+  setProperty(name, value) {
+    this.properties[String(name)] = String(value)
+  }
+
+  removeProperty(name) {
+    delete this.properties[String(name)]
+  }
+}
+
+function styleValue(style, name) {
+  if (style && typeof style.getPropertyValue === "function") {
+    const value = style.getPropertyValue(name)
+    if (value) return value
+  }
+  return style?.[name] ?? ""
+}
+
+class Element {
+  constructor(tagName) {
+    this.tagName = String(tagName ?? "").toUpperCase()
+    this.nodeType = 1
+    this.attributes = {}
+    this.childNodes = []
+    this.style = new StyleDeclaration()
+    this.markup = ""
+    this.text = ""
+  }
+
+  get id() {
+    return this.attributes.id ?? ""
+  }
+
+  set id(value) {
+    this.attributes.id = String(value)
+  }
+
+  get className() {
+    return this.attributes.class ?? ""
+  }
+
+  set className(value) {
+    this.attributes.class = String(value)
+  }
+
+  getAttribute(name) {
+    return this.attributes[String(name)] ?? null
+  }
+
+  setAttribute(name, value) {
+    this.attributes[String(name)] = String(value)
+  }
+
+  removeAttribute(name) {
+    delete this.attributes[String(name)]
+  }
+
+  hasAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attributes, String(name))
+  }
+
+  get innerHTML() {
+    return this.markup
+  }
+
+  set innerHTML(value) {
+    this.markup = normaliseInnerHtml(value)
+    this.childNodes = tagNamesOf(this.markup).map((tagName) => new Element(tagName))
+  }
+
+  get outerHTML() {
+    return `<${this.tagName.toLowerCase()}>${this.markup}</${this.tagName.toLowerCase()}>`
+  }
+
+  get textContent() {
+    return this.text || stripTags(this.markup)
+  }
+
+  set textContent(value) {
+    this.text = String(value ?? "")
+  }
+
+  get innerText() {
+    return this.textContent
+  }
+
+  set innerText(value) {
+    this.text = String(value ?? "")
+  }
+
+  get children() {
+    return new NodeList(this.childNodes)
+  }
+
+  get childElementCount() {
+    return this.childNodes.length
+  }
+
+  get firstElementChild() {
+    return this.childNodes[0] ?? null
+  }
+
+  get lastElementChild() {
+    return this.childNodes[this.childNodes.length - 1] ?? null
+  }
+
+  appendChild(child) {
+    this.childNodes.push(child)
+    return child
+  }
+
+  append(...nodes) {
+    for (const node of nodes) this.appendChild(node)
+  }
+
+  removeChild(child) {
+    const index = this.childNodes.indexOf(child)
+    if (index >= 0) this.childNodes.splice(index, 1)
+    return child
+  }
+
+  remove() {
+    return undefined
+  }
+
+  insertBefore(child) {
+    this.childNodes.unshift(child)
+    return child
+  }
+
+  querySelectorAll(selector) {
+    if (String(selector) === "*") return new NodeList(this.childNodes.slice())
+    return new NodeList([])
+  }
+
+  querySelector() {
+    return null
+  }
+
+  getElementsByTagName(tagName) {
+    const wanted = String(tagName ?? "").toUpperCase()
+    return new NodeList(this.childNodes.filter((child) => child.tagName === wanted))
+  }
+
+  addEventListener() {
+    return undefined
+  }
+
+  removeEventListener() {
+    return undefined
+  }
+
+  getBoundingClientRect() {
     const rect = { x: 0, y: 0, top: 0, left: 0, right: 1, bottom: 1, width: 1, height: 1 }
     rect.toJSON = () => rect
     return rect
   }
-  Object.defineProperty(element, "textContent", {
-    get() {
-      return ""
-    },
-    set() {},
-    configurable: true,
-  })
-  if (String(tagName).toLowerCase() === "iframe") {
-    element.srcdoc = ""
-    Object.defineProperty(element, "contentWindow", {
-      get() {
-        if (!element.srcdoc) return null
-        return { self: {}, document: { body: { textContent: element.srcdoc } } }
-      },
-      configurable: true,
-    })
+
+  get offsetWidth() {
+    return 1
   }
-  return element
+
+  get offsetHeight() {
+    return 1
+  }
+
+  get offsetTop() {
+    return 0
+  }
+
+  get offsetLeft() {
+    return 0
+  }
+
+  get offsetParent() {
+    return null
+  }
+
+  get clientWidth() {
+    return 1
+  }
+
+  get clientHeight() {
+    return 1
+  }
+
+  get scrollWidth() {
+    return 1
+  }
+
+  get scrollHeight() {
+    return 1
+  }
 }
 
-function createComputedStyleMock() {
+class HTMLElement extends Element {}
+
+class HTMLDivElement extends HTMLElement {}
+
+class HTMLSpanElement extends HTMLElement {}
+
+class HTMLBodyElement extends HTMLElement {}
+
+class HTMLIFrameElement extends HTMLElement {
+  constructor(tagName = "iframe") {
+    super(tagName)
+    this.frameSource = ""
+  }
+
+  get src() {
+    return this.attributes.src ?? ""
+  }
+
+  set src(value) {
+    this.attributes.src = String(value)
+    this.frameSource = String(value)
+  }
+
+  get srcdoc() {
+    return this.attributes.srcdoc ?? ""
+  }
+
+  set srcdoc(value) {
+    this.attributes.srcdoc = String(value)
+    this.frameSource = String(value)
+  }
+
+  get contentWindow() {
+    if (!this.frameSource) return null
+    const frameDocument = new Document()
+    frameDocument.body = new HTMLBodyElement("body")
+    frameDocument.body.textContent = this.frameSource
+    return {
+      self: {},
+      document: frameDocument,
+      location: { href: "about:srcdoc", origin: "null" },
+      getComputedStyle: createComputedStyleReader(),
+    }
+  }
+
+  get contentDocument() {
+    const frameWindow = this.contentWindow
+    return frameWindow ? frameWindow.document : null
+  }
+}
+
+class Document {
+  constructor() {
+    this.nodeType = 9
+    this.documentElement = new HTMLElement("html")
+    this.body = new HTMLBodyElement("body")
+    this.hidden = false
+    this.visibilityState = "visible"
+    this.frameElement = null
+  }
+
+  createElement(tagName) {
+    const name = String(tagName ?? "").toLowerCase()
+    if (name === "iframe") return new HTMLIFrameElement()
+    if (name === "div") return new HTMLDivElement("div")
+    if (name === "span") return new HTMLSpanElement("span")
+    return new HTMLElement(name)
+  }
+
+  createTextNode(text) {
+    const node = new Element("#text")
+    node.text = String(text ?? "")
+    return node
+  }
+
+  querySelector(selector) {
+    return this.selectorLookup(String(selector))
+  }
+
+  querySelectorAll(selector) {
+    const match = this.selectorLookup(String(selector))
+    return new NodeList(match ? [match] : [])
+  }
+
+  getElementById(id) {
+    return this.selectorLookup(`#${String(id)}`)
+  }
+
+  getElementsByTagName(tagName) {
+    const wanted = String(tagName ?? "").toUpperCase()
+    const matches = this.body.childNodes.filter((child) => child.tagName === wanted)
+    return new NodeList(matches)
+  }
+
+  selectorLookup(selector) {
+    if (selector === "#jsa") return this.frameElement
+    if (selector === "html") return this.documentElement
+    if (selector === "body") return this.body
+    return null
+  }
+
+  addEventListener() {
+    return undefined
+  }
+
+  removeEventListener() {
+    return undefined
+  }
+
+  get cookie() {
+    return ""
+  }
+
+  get readyState() {
+    return "complete"
+  }
+}
+
+function createComputedStyleReader() {
+  const readProperty = (name) => {
+    if (name === "display") return "inline-block"
+    if (name === "visibility") return "hidden"
+    if (name === "position") return "absolute"
+    return ""
+  }
   return {
     getPropertyValue(name) {
-      if (name === "display") return "inline-block"
-      if (name === "visibility") return "hidden"
-      if (name === "position") return "absolute"
-      return ""
+      return readProperty(String(name))
     },
     display: "inline-block",
     visibility: "hidden",
@@ -100,25 +417,47 @@ function createComputedStyleMock() {
   }
 }
 
-function createChallengeScope({ userAgent }) {
-  const body = {
-    children: [],
-    appendChild(element) {
-      return element
-    },
-    removeChild(element) {
-      return element
-    },
+class Window {
+  constructor() {
+    this.nodeType = undefined
   }
-  const getComputedStyle = () => createComputedStyleMock()
-  const documentMock = {
-    createElement: createElementMock,
-    body,
-    documentElement: { clientWidth: 1280, clientHeight: 800, style: {} },
-    visibilityState: "visible",
-    hidden: false,
-    getComputedStyle,
+
+  get [Symbol.toStringTag]() {
+    return "Window"
   }
+}
+
+function createTopWindow({ source, userAgent }) {
+  const topDocument = new Document()
+  const challengeFrame = new HTMLIFrameElement()
+  challengeFrame.id = "jsa"
+  challengeFrame.setAttribute("id", "jsa")
+  challengeFrame.srcdoc = source
+  topDocument.frameElement = challengeFrame
+  topDocument.body.appendChild(challengeFrame)
+  const location = { origin: SITE, href: `${SITE}/`, host: "duck.ai", protocol: "https:" }
+  const topWindow = new Window()
+  topWindow.document = topDocument
+  topWindow.location = location
+  topWindow.navigator = { userAgent, webdriver: false, language: "en-US", languages: ["en-US", "en"] }
+  topWindow.innerWidth = 1280
+  topWindow.innerHeight = 800
+  topWindow.devicePixelRatio = 1
+  topWindow.name = ""
+  topWindow.closed = false
+  topWindow.self = topWindow
+  topWindow.window = topWindow
+  topWindow.parent = topWindow
+  topWindow.length = 1
+  topWindow.frames = [topWindow]
+  return { topWindow, topDocument, location }
+}
+
+function createChallengeScope({ userAgent, source }) {
+  const location = { origin: SITE, href: `${SITE}/`, host: "duck.ai", protocol: "https:" }
+  const { topWindow, topDocument } = createTopWindow({ source, userAgent })
+  const documentMock = new Document()
+  documentMock.frameElement = topDocument.frameElement
   const navigatorMock = {
     userAgent,
     webdriver: false,
@@ -126,33 +465,51 @@ function createChallengeScope({ userAgent }) {
     languages: ["en-US", "en"],
     platform: "Win32",
     hardwareConcurrency: 8,
+    deviceMemory: 8,
+    vendor: "Google Inc.",
+    cookieEnabled: true,
+    onLine: true,
+    plugins: new NodeList([]),
+    mimeTypes: new NodeList([]),
   }
-  const locationMock = { origin: SITE, href: `${SITE}/`, host: "duck.ai" }
-  const topWindow = { location: locationMock }
-  const windowMock = {
-    top: topWindow,
-    location: locationMock,
-    document: documentMock,
-    navigator: navigatorMock,
-    innerWidth: 1280,
-    innerHeight: 800,
-    devicePixelRatio: 1,
-    getComputedStyle,
+  topWindow.navigator = navigatorMock
+  const getComputedStyle = (element) => {
+    const reader = createComputedStyleReader()
+    return {
+      ...reader,
+      getPropertyValue(name) {
+        const declared = element && element.style ? styleValue(element.style, String(name)) : ""
+        return declared || reader.getPropertyValue(name)
+      },
+      display: element && element.style ? styleValue(element.style, "display") || "inline-block" : "inline-block",
+      visibility: "hidden",
+      position: "absolute",
+    }
   }
+  const windowMock = topWindow
+  windowMock.document = documentMock
+  windowMock.location = location
+  windowMock.getComputedStyle = getComputedStyle
   windowMock.self = windowMock
   windowMock.window = windowMock
-  const consoleMock = { log() {}, warn() {}, error() {}, info() {}, debug() {} }
-  return {
-    document: documentMock,
-    navigator: navigatorMock,
+  windowMock.top = topWindow
+  windowMock.parent = topWindow
+  windowMock.setTimeout = setTimeout
+  windowMock.clearTimeout = clearTimeout
+  const consoleMock = { log() {}, warn() {}, error() {}, info() {}, debug() {}, trace() {} }
+  const scope = {
     window: windowMock,
     self: windowMock,
     top: topWindow,
-    location: locationMock,
-    screen: { width: 1280, height: 800, availWidth: 1280, availHeight: 800 },
+    parent: topWindow,
+    document: documentMock,
+    navigator: navigatorMock,
+    location,
+    screen: { width: 1280, height: 800, availWidth: 1280, availHeight: 800, colorDepth: 24 },
     getComputedStyle,
-    performance: { now: () => Date.now() },
+    performance: { now: () => Date.now(), timeOrigin: Date.now() },
     requestAnimationFrame: (callback) => setTimeout(() => callback(Date.now()), 0),
+    cancelAnimationFrame: (handle) => clearTimeout(handle),
     crypto: globalThis.crypto,
     btoa: globalThis.btoa,
     atob: globalThis.atob,
@@ -178,16 +535,33 @@ function createChallengeScope({ userAgent }) {
     parseInt,
     parseFloat,
     isNaN,
+    isFinite,
     setTimeout,
     clearTimeout,
     setInterval,
     clearInterval,
     console: consoleMock,
+    Element,
+    HTMLElement,
+    HTMLDivElement,
+    HTMLSpanElement,
+    HTMLBodyElement,
+    HTMLIFrameElement,
+    NodeList,
+    Document,
+    Window,
   }
+  for (const [name, value] of Object.entries(scope)) {
+    if (!(name in windowMock)) windowMock[name] = value
+    if (!(name in topWindow)) topWindow[name] = value
+  }
+  documentMock.defaultView = windowMock
+  topDocument.defaultView = topWindow
+  return scope
 }
 
 export async function runChallenge(source, { userAgent = UA, timeoutMs = CHALLENGE_TIMEOUT_MS } = {}) {
-  const scope = createChallengeScope({ userAgent })
+  const scope = createChallengeScope({ userAgent, source })
   let result
   try {
     result = await vm.runInNewContext(String(source) + "\n", scope, { timeout: timeoutMs })
@@ -195,6 +569,7 @@ export async function runChallenge(source, { userAgent = UA, timeoutMs = CHALLEN
     throw new ApiError(`Duck.ai 的校验脚本执行失败：${error?.message ?? String(error)}`, {
       status: 429,
       code: CODES.rateLimited,
+      retryHint: "challenge",
     })
   }
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -211,9 +586,10 @@ export async function buildChallengeHeader({
   const result = await runChallenge(source, { userAgent, timeoutMs })
   const clientHashes = Array.isArray(result?.client_hashes) ? result.client_hashes : null
   if (!clientHashes) {
-    throw new ApiError("Duck.ai 的校验脚本没有返回 client_hashes，拒绝发送请求", {
+    throw new ApiError("Duck.ai 的校验脚本没有返回 client_hashes", {
       status: 429,
       code: CODES.rateLimited,
+      retryHint: "challenge",
     })
   }
   const hashed = await Promise.all(clientHashes.map((value) => Promise.resolve(sha256Base64(String(value)))))
@@ -264,18 +640,14 @@ export function classifyChallengeValue(value) {
   return { kind: "payload", header: raw, payload: null }
 }
 
-function createState() {
-  return { header: "", source: "", fetchedAt: 0 }
-}
-
-let challengeState = createState()
+let rotatedChallengeHeader = ""
 
 export function forgetChallenge() {
-  challengeState = createState()
+  rotatedChallengeHeader = ""
 }
 
 export function currentChallengeHeader() {
-  return challengeState.header
+  return rotatedChallengeHeader
 }
 
 export function adoptResponseChallenge(response) {
@@ -283,25 +655,25 @@ export function adoptResponseChallenge(response) {
   if (!value) return false
   const classified = classifyChallengeValue(value)
   if (classified.kind === "payload") {
-    challengeState = { header: classified.header, source: "", fetchedAt: Date.now() }
+    rotatedChallengeHeader = classified.header
     return true
   }
   if (classified.kind === "challenge") {
-    challengeState = { header: "", source: classified.source, fetchedAt: Date.now() }
-    return true
+    rotatedChallengeHeader = ""
+    return false
   }
   return false
 }
 
 export async function requestChallengeValue({
   fetchImpl = fetch,
-  baseUrl = API_BASE,
+  statusBase = API_BASE,
   userAgent = UA,
   signal,
 } = {}) {
   let response
   try {
-    response = await fetchImpl(`${baseUrl}${STATUS_PATH}`, {
+    response = await fetchImpl(`${statusBase}${STATUS_PATH}`, {
       method: "GET",
       headers: {
         "x-vqd-accept": "1",
@@ -333,34 +705,104 @@ export async function requestChallengeValue({
   return classifyChallengeValue(value)
 }
 
-export async function ensureChallenge(settings = {}) {
-  const { force = false, userAgent = UA, now = Date.now } = settings
-  if (!force && challengeState.header && now() - challengeState.fetchedAt < CHALLENGE_STALE_MS) {
-    return challengeState.header
+export async function buildFreshChallenge({
+  fetchImpl = fetch,
+  statusBase = API_BASE,
+  userAgent = UA,
+  signal,
+  attempts = CHALLENGE_ATTEMPTS,
+  now = Date.now,
+} = {}) {
+  let lastError = null
+  const total = Math.max(1, Number(attempts) || 1)
+  for (let attempt = 0; attempt < total; attempt += 1) {
+    let classified
+    try {
+      classified = await requestChallengeValue({ fetchImpl, statusBase, userAgent, signal })
+    } catch (error) {
+      lastError = error
+      continue
+    }
+    if (classified.kind === "payload") return classified.header
+    if (classified.kind !== "challenge") {
+      lastError = new ApiError("Duck.ai 的状态端点没有给出可用的校验值", {
+        status: 502,
+        code: CODES.upstreamError,
+      })
+      continue
+    }
+    try {
+      const built = await buildChallengeHeader({ source: classified.source, userAgent, now })
+      return built.header
+    } catch (error) {
+      lastError = error
+    }
   }
-  if (!force && challengeState.source) {
-    const built = await buildChallengeHeader({ source: challengeState.source, userAgent, now })
-    challengeState = { header: built.header, source: "", fetchedAt: now() }
-    return built.header
-  }
-  const classified = await requestChallengeValue(settings)
-  if (classified.kind === "payload") {
-    challengeState = { header: classified.header, source: "", fetchedAt: now() }
-    return classified.header
-  }
-  if (classified.kind === "challenge") {
-    const built = await buildChallengeHeader({ source: classified.source, userAgent, now })
-    challengeState = { header: built.header, source: "", fetchedAt: now() }
-    return built.header
-  }
-  throw new ApiError("Duck.ai 的状态端点没有给出可用的校验值", {
-    status: 502,
-    code: CODES.upstreamError,
-  })
+  throw lastError instanceof ApiError
+    ? lastError
+    : new ApiError("Duck.ai 的校验值取不到", { status: 429, code: CODES.rateLimited, retryHint: "challenge" })
 }
 
 export function buildFeSignals({ startedAt = Date.now(), events = [], endedAt = 0 } = {}) {
-  return Buffer.from(JSON.stringify({ start: startedAt, events, end: endedAt }), "utf8").toString("base64")
+  const trimmedEvents = Array.isArray(events) ? events.slice(0, 50) : []
+  return Buffer.from(
+    JSON.stringify({ start: startedAt, events: trimmedEvents, end: endedAt }),
+    "utf8",
+  ).toString("base64")
+}
+
+const FE_VERSION_ATTRIBUTE_PATTERN =
+  /data-version-tag="([^"]+)"[\s\S]{0,240}?data-version-sha="([^"]+)"/
+
+const FE_VERSION_TTL_MS = 86_400_000
+
+let discoveredFeVersion = ""
+
+let discoveredFeVersionAt = 0
+
+let feVersionDiscoveryFailed = false
+
+export function forgetFeVersion() {
+  discoveredFeVersion = ""
+  discoveredFeVersionAt = 0
+  feVersionDiscoveryFailed = false
+}
+
+export async function resolveFeVersion({
+  fetchImpl = fetch,
+  siteBase = SITE,
+  userAgent = UA,
+  signal,
+  now = Date.now,
+} = {}) {
+  if (discoveredFeVersion && now() - discoveredFeVersionAt < FE_VERSION_TTL_MS) return discoveredFeVersion
+  if (feVersionDiscoveryFailed) return FE_VERSION
+  const timeout = AbortSignal.timeout(8_000)
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+  let response
+  try {
+    response = await fetchImpl(`${siteBase}/`, {
+      method: "GET",
+      headers: { "user-agent": userAgent, accept: "text/html" },
+      signal: combined,
+    })
+  } catch {
+    feVersionDiscoveryFailed = true
+    return FE_VERSION
+  }
+  if (!response.ok) {
+    feVersionDiscoveryFailed = true
+    return FE_VERSION
+  }
+  const html = await response.text().catch(() => "")
+  const found = FE_VERSION_ATTRIBUTE_PATTERN.exec(html)
+  if (!found) {
+    feVersionDiscoveryFailed = true
+    return FE_VERSION
+  }
+  discoveredFeVersion = `${found[1]}-${found[2]}`
+  discoveredFeVersionAt = now()
+  return discoveredFeVersion
 }
 
 export function buildChatBody({ history, model, reasoningEffort = "none" }) {
@@ -371,13 +813,20 @@ export function buildChatBody({ history, model, reasoningEffort = "none" }) {
     reasoningEffort: String(reasoningEffort || "none"),
     canUseApproxLocation: null,
     canDelegateImageGeneration: null,
+    canUseWebSearch: false,
+    canUploadFiles: false,
     replySuggestionsVersion: 1,
     canShowGreeting: false,
-    durableStream: false,
   }
 }
 
-export function buildChatHeaders({ challengeHeader, userAgent = UA, feVersion = FE_VERSION, signals }) {
+export function buildChatHeaders({
+  challengeHeader,
+  userAgent = UA,
+  feVersion = FE_VERSION,
+  signals,
+  responseId,
+}) {
   const headers = {
     "content-type": "application/json",
     accept: "text/event-stream",
@@ -386,6 +835,10 @@ export function buildChatHeaders({ challengeHeader, userAgent = UA, feVersion = 
     referer: `${SITE}/`,
     "cache-control": "no-store",
     "x-fe-version": feVersion,
+    "x-duckai-consent-purposes": "user-location,image-generation,web-search",
+    "x-duckai-tool-approval": "web-search",
+    "x-duckai-continuation": "resubmit-context",
+    "x-duckai-response-id": String(responseId || randomUUID()),
   }
   if (challengeHeader) headers[CHALLENGE_HEADER] = challengeHeader
   if (signals) headers["x-fe-signals"] = signals
@@ -417,18 +870,19 @@ export function networkError(error) {
 
 async function postChat({
   fetchImpl,
-  baseUrl,
+  chatBase,
   userAgent,
   feVersion,
   challengeHeader,
   body,
   signals,
+  responseId,
   signal,
 }) {
   try {
-    return await fetchImpl(`${baseUrl}${CHAT_PATH}`, {
+    return await fetchImpl(`${chatBase}${CHAT_PATH}`, {
       method: "POST",
-      headers: buildChatHeaders({ challengeHeader, userAgent, feVersion, signals }),
+      headers: buildChatHeaders({ challengeHeader, userAgent, feVersion, signals, responseId }),
       body: JSON.stringify(body),
       signal,
     })
@@ -447,6 +901,18 @@ async function requireStreamResponse(response) {
     status: mapped.status,
     code: mapped.code,
     keepSignIn: mapped.keepSignIn === true,
+    retryHint: mapped.retryHint,
+  })
+}
+
+function errorFromResponseBody(status, text) {
+  const body = parseUpstreamBody(text)
+  const mapped = classifyUpstream(body.status || status, text)
+  return new ApiError(mapped.message, {
+    status: mapped.status,
+    code: mapped.code,
+    keepSignIn: mapped.keepSignIn === true,
+    retryHint: mapped.retryHint,
   })
 }
 
@@ -456,25 +922,62 @@ export async function openChatStream({
   reasoningEffort = "none",
   signal,
   fetchImpl = fetch,
-  baseUrl = API_BASE,
+  statusBase = API_BASE,
+  chatBase = CHAT_BASE,
+  siteBase = SITE,
   userAgent = UA,
-  feVersion = FE_VERSION,
+  feVersion = "",
+  discoverFeVersion = false,
   startedAt = Date.now(),
   challengeHeader,
 } = {}) {
   const body = buildChatBody({ history, model, reasoningEffort })
   const signals = buildFeSignals({ startedAt })
-  const settings = { fetchImpl, baseUrl, userAgent, feVersion, body, signals, signal }
+  const responseId = randomUUID()
+  const effectiveFeVersion =
+    feVersion ||
+    (discoverFeVersion ? await resolveFeVersion({ fetchImpl, siteBase, userAgent, signal }) : FE_VERSION)
 
-  let challenge = challengeHeader || (await ensureChallenge({ fetchImpl, baseUrl, userAgent, signal }))
+  const rotated = challengeHeader ?? rotatedChallengeHeader
+  rotatedChallengeHeader = ""
+  const challenge =
+    rotated || (await buildFreshChallenge({ fetchImpl, statusBase, userAgent, signal }))
+
+  const settings = {
+    fetchImpl,
+    chatBase,
+    userAgent,
+    feVersion: effectiveFeVersion,
+    body,
+    signals,
+    responseId,
+    signal,
+  }
   let response = await postChat({ ...settings, challengeHeader: challenge })
 
-  if (response.status === 418) {
+  if (response.status === 418 || response.status === 403) {
     const text = await response.clone().text().catch(() => "")
     const mapped = parseUpstreamBody(text)
-    if (mapped.type === "ERR_CHALLENGE" || /ERR_CHALLENGE/.test(text)) {
-      challenge = await ensureChallenge({ fetchImpl, baseUrl, userAgent, signal, force: true })
-      response = await postChat({ ...settings, challengeHeader: challenge })
+    if (mapped.type === "ERR_CHALLENGE") {
+      const freshChallenge = await buildFreshChallenge({
+        fetchImpl,
+        statusBase,
+        userAgent,
+        signal,
+        attempts: 1,
+      })
+      response = await postChat({ ...settings, challengeHeader: freshChallenge })
+    }
+  }
+
+  if (response.status === 409) {
+    const text = await response.clone().text().catch(() => "")
+    const mapped = parseUpstreamBody(text)
+    if (mapped.json?.action === "continuation-restart-required") {
+      throw new ApiError(
+        `Duck.ai 要求重启这次续流（reason=${String(mapped.json.reason ?? "unknown")}）；本插件不带 durableStream，请重新发一条消息`,
+        { status: 502, code: CODES.upstreamError },
+      )
     }
   }
 
@@ -482,10 +985,15 @@ export async function openChatStream({
   return requireStreamResponse(response)
 }
 
-export async function listCatalogue({ fetchImpl = fetch, baseUrl = API_BASE, userAgent = UA, signal } = {}) {
+export async function listCatalogue({
+  fetchImpl = fetch,
+  statusBase = API_BASE,
+  userAgent = UA,
+  signal,
+} = {}) {
   let response
   try {
-    response = await fetchImpl(`${baseUrl}${MODELS_PATH}`, {
+    response = await fetchImpl(`${statusBase}${MODELS_PATH}`, {
       method: "GET",
       headers: { "user-agent": userAgent, accept: "application/json", "cache-control": "no-store" },
       signal,
@@ -495,8 +1003,7 @@ export async function listCatalogue({ fetchImpl = fetch, baseUrl = API_BASE, use
   }
   if (!response.ok) {
     const text = await response.text().catch(() => "")
-    const mapped = classifyUpstream(response.status, text)
-    throw new ApiError(mapped.message, { status: mapped.status, code: mapped.code })
+    throw errorFromResponseBody(response.status, text)
   }
   const text = await response.text()
   try {

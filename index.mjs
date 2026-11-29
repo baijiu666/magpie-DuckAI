@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto"
 import {
   API_BASE,
+  BASE,
   CATALOGUE_TIMEOUT_MS,
+  CHAT_BASE,
   CHAT_TIMEOUT_MS,
-  COOLDOWN_MS,
-  FE_VERSION,
+  CLIENT_REJECTED_FLOOR_MS,
   ICON,
   MINIMUM_GAP_MS,
   PROVIDER,
   PROVIDER_NAME,
+  RATE_LIMIT_BASE_MS,
+  RATE_LIMIT_CAP_MS,
   SDK,
   SESSION_HEADER,
+  SITE,
 } from "./src/context.mjs"
 import { CODES, asApiError, classifyUpstream, errorResponse } from "./src/errors.mjs"
 import {
@@ -36,7 +40,7 @@ const NO_EXPIRY = 0
 
 const EFFORT_RANK = Object.freeze({ none: 0, low: 1, medium: 2, high: 3 })
 
-let sharedRequestGate = createThrottle({ minimumGapMs: MINIMUM_GAP_MS, cooldownMs: COOLDOWN_MS })
+let sharedRequestGate = createThrottle({ minimumGapMs: MINIMUM_GAP_MS })
 
 const sessionStarts = new Map()
 
@@ -116,7 +120,18 @@ function modelsResponse() {
   })
 }
 
-async function relayChat({ body, signal, fetchImpl, apiBase, sessionId, optionOn }) {
+async function relayChat({
+  body,
+  signal,
+  fetchImpl,
+  statusBase,
+  chatBase,
+  siteBase,
+  feVersion,
+  discoverFeVersion,
+  sessionId,
+  optionOn,
+}) {
   const wantsStream = body?.stream !== false
   const includeUsage = body?.stream_options?.include_usage === true
   const rawModel = body?.model
@@ -145,20 +160,23 @@ async function relayChat({ body, signal, fetchImpl, apiBase, sessionId, optionOn
       reasoningEffort,
       signal,
       fetchImpl,
-      baseUrl: apiBase,
-      feVersion: FE_VERSION,
+      statusBase,
+      chatBase,
+      siteBase,
+      feVersion,
+      discoverFeVersion,
       startedAt: sessionStartedAt(sessionId),
     })
   } catch (error) {
     const mapped = asApiError(error)
-    if (mapped.status === 429) sharedRequestGate.coolDown()
+    if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
     return errorResponse(mapped.status || 503, mapped.code || CODES.upstreamUnavailable, mapped.message)
   }
 
   if (!upstreamResponse.ok) {
     const upstreamText = await upstreamResponse.text().catch(() => "")
     const mapped = classifyUpstream(upstreamResponse.status, upstreamText, { model: model.id })
-    if (mapped.status === 429 || upstreamResponse.status === 418) sharedRequestGate.coolDown()
+    if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
     return errorResponse(
       mapped.status,
       mapped.code,
@@ -166,6 +184,8 @@ async function relayChat({ body, signal, fetchImpl, apiBase, sessionId, optionOn
       mapped.keepSignIn ? { "x-magpie-sign-in": "kept" } : {},
     )
   }
+
+  sharedRequestGate.recover()
 
   const reader = upstreamResponse.body?.getReader?.() ?? null
   let upstreamClosed = false
@@ -216,17 +236,32 @@ async function relayChat({ body, signal, fetchImpl, apiBase, sessionId, optionOn
 export const DuckAiPlugin = async (input = {}, options = {}) => {
   const optionOn = (key) => input?.magpie?.option?.(PROVIDER, key) === true
   const fetchImpl = typeof options?.fetch === "function" ? options.fetch : fetch
-  const apiBase = String(options?.apiBase || API_BASE).replace(/\/+$/, "")
+  const statusBase = String(options?.apiBase || API_BASE).replace(/\/+$/, "")
+  const chatBase = String(options?.chatBase || CHAT_BASE).replace(/\/+$/, "")
+  const siteBase = String(options?.siteBase || SITE).replace(/\/+$/, "")
+  const feVersion = typeof options?.feVersion === "string" ? options.feVersion.trim() : ""
+  const discoverFeVersion =
+    options?.discoverFeVersion === undefined
+      ? typeof options?.fetch !== "function"
+      : options.discoverFeVersion === true
   const minimumGapMs = Number.isFinite(options?.minGapMs) ? Math.max(0, Number(options.minGapMs)) : MINIMUM_GAP_MS
-  const cooldownMs = Number.isFinite(options?.cooldownMs) ? Math.max(0, Number(options.cooldownMs)) : COOLDOWN_MS
-  sharedRequestGate = createThrottle({ minimumGapMs, cooldownMs })
+  const penaltyBaseMs = Number.isFinite(options?.penaltyBaseMs)
+    ? Math.max(0, Number(options.penaltyBaseMs))
+    : RATE_LIMIT_BASE_MS
+  const penaltyCapMs = Number.isFinite(options?.penaltyCapMs)
+    ? Math.max(0, Number(options.penaltyCapMs))
+    : RATE_LIMIT_CAP_MS
+  const clientRejectedFloorMs = Number.isFinite(options?.clientRejectedFloorMs)
+    ? Math.max(0, Number(options.clientRejectedFloorMs))
+    : CLIENT_REJECTED_FLOOR_MS
+  sharedRequestGate = createThrottle({ minimumGapMs, penaltyBaseMs, penaltyCapMs, clientRejectedFloorMs })
 
   const loadCatalogue = async () => {
     if (!catalogueIsStale()) return
     try {
       const payload = await listCatalogue({
         fetchImpl,
-        baseUrl: apiBase,
+        statusBase,
         signal: AbortSignal.timeout(CATALOGUE_TIMEOUT_MS),
       })
       adoptLiveCatalogue(payload)
@@ -243,7 +278,7 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
       cfg.provider[PROVIDER] = {
         name: PROVIDER_NAME,
         npm: SDK,
-        api: apiBase,
+        api: BASE,
         models: staticModelTable(),
         searches: false,
       }
@@ -307,7 +342,7 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
 
       async loader() {
         return {
-          baseURL: apiBase,
+          baseURL: chatBase,
           apiKey: "",
           headers: {},
 
@@ -351,7 +386,11 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
                 body,
                 signal,
                 fetchImpl,
-                apiBase,
+                statusBase,
+                chatBase,
+                siteBase,
+                feVersion,
+                discoverFeVersion,
                 sessionId: sessionIdOf(requestInput, init),
                 optionOn,
               })

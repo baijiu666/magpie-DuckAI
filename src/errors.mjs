@@ -2,6 +2,7 @@ export const CODES = Object.freeze({
   invalidRequest: "invalid_request",
   modelNotFound: "model_not_found",
   rateLimited: "rate_limited",
+  clientRejected: "upstream_client_rejected",
   signInRequired: "sign_in_required",
   upstreamUnavailable: "upstream_unavailable",
   upstreamTimeout: "upstream_timeout",
@@ -11,13 +12,14 @@ export const CODES = Object.freeze({
 })
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, code = "", internal = false, keepSignIn = false } = {}) {
+  constructor(message, { status = 0, code = "", internal = false, keepSignIn = false, retryHint = "" } = {}) {
     super(String(message ?? ""))
     this.name = "ApiError"
     this.status = status
     this.code = code
     this.internal = internal
     this.keepSignIn = keepSignIn
+    this.retryHint = retryHint
   }
 }
 
@@ -30,7 +32,12 @@ export function asApiError(error, fallbackMessage = "插件内部错误") {
   const status = Number(error?.status) || 0
   if (status >= 400) {
     const code = Object.values(CODES).includes(error?.code) ? error.code : ""
-    return new ApiError(message, { status, code, keepSignIn: error?.keepSignIn === true })
+    return new ApiError(message, {
+      status,
+      code,
+      keepSignIn: error?.keepSignIn === true,
+      retryHint: typeof error?.retryHint === "string" ? error.retryHint : "",
+    })
   }
   return new ApiError(message, { status: 502, code: CODES.internalError, internal: true })
 }
@@ -147,15 +154,22 @@ export function classifyUpstream(status, text, { model = "" } = {}) {
     return {
       status: 429,
       code: CODES.rateLimited,
+      retryHint: "challenge",
       message: `Duck.ai 要求重新通过人机校验，这次请求没有带上有效的校验值：${detail}${modelNote}。插件会重新取一次校验值；连续失败说明上游改了校验算法，请等插件更新。`,
     }
   }
 
   if (upstreamType === "ERR_BN_LIMIT") {
+    const overrideCode = body.overrideCode
+    const entrypointRejected = overrideCode === "8e04"
+    const reason = entrypointRejected
+      ? "上游认为这个客户端不是它认可的入口（缺少入口attestation）"
+      : "上游的机器人防护拒绝了这个客户端的指纹"
     return {
-      status: 429,
-      code: CODES.rateLimited,
-      message: `Duck.ai 的机器人防护拒绝了这次请求：${detail}${modelNote}。这是按出口 IP 的拦截，不是账号或插件的问题；换一条出口线路或等几分钟再试。`,
+      status: 502,
+      code: CODES.clientRejected,
+      retryHint: "client-rejected",
+      message: `Duck.ai 拒绝了这次请求：${reason}（ERR_BN_LIMIT，overrideCode=${overrideCode || "unknown"}）${modelNote}。这不是额度问题，也不是你的网络问题；插件已进入长冷却，请不要连续重试。要真正跑通，需要一个能被上游认可的客户端指纹（浏览器直连 duck.ai 可用）。`,
     }
   }
 
@@ -171,6 +185,7 @@ export function classifyUpstream(status, text, { model = "" } = {}) {
     return {
       status: 429,
       code: CODES.rateLimited,
+      retryHint: "rate-limited",
       message: `上游用量或频率受限：${detail}${modelNote}。稍后重试。`,
     }
   }
@@ -212,6 +227,7 @@ export function classifyUpstream(status, text, { model = "" } = {}) {
     return {
       status: 503,
       code: CODES.upstreamUnavailable,
+      retryHint: "upstream",
       message: `上游这一轮没有产出可用回答：${detail}${modelNote}。稍后重试。`,
     }
   }
@@ -237,6 +253,7 @@ export function classifyUpstream(status, text, { model = "" } = {}) {
     return {
       status: 429,
       code: CODES.rateLimited,
+      retryHint: "rate-limited",
       message: `上游限流或拦截了这次请求（HTTP ${status}）：${detail}${modelNote}。稍后重试。`,
     }
   }
@@ -245,6 +262,7 @@ export function classifyUpstream(status, text, { model = "" } = {}) {
     return {
       status: 503,
       code: CODES.upstreamUnavailable,
+      retryHint: "upstream",
       message: `Duck.ai 上游暂时不可用（HTTP ${status}）：${detail}`,
     }
   }
@@ -273,5 +291,6 @@ export function errorFromFrame(frameBody) {
     status: mapped.status,
     code: mapped.code,
     keepSignIn: mapped.keepSignIn === true,
+    retryHint: mapped.retryHint,
   })
 }

@@ -37,12 +37,14 @@ messages[] 数组      SSE 期望                    POST /duckchat/v1/chat（x-
    这个头是 base64 后的**混淆 JS**。在 `node:vm` 里跑它，拿到 `{server_hashes, client_hashes,
    signals, meta}`。对每个 `client_hashes` 做 SHA-256 取 base64，补 `meta.origin/stack/duration`，
    再 base64 整个 JSON，就是对话请求要带的 `x-vqd-hash-1`。
-3. 对话：`POST https://duckduckgo.com/duckchat/v1/chat`，带 `content-type`、
-   `accept: text/event-stream`、`x-vqd-hash-1`、`x-fe-version`、`origin`/`referer` `https://duck.ai`。
-   成功响应会回一个新的 `x-vqd-hash-1`，下一轮直接复用，不必每次取 status。
+3. 对话：`POST https://duck.ai/duckchat/v1/chat`（status 与目录在 `duckduckgo.com`），带
+   `content-type`、`accept: text/event-stream`、`x-vqd-hash-1`、`x-fe-version`、`x-fe-signals`、
+   `origin`/`referer` `https://duck.ai` 与 `x-duckai-*` 入口头。成功响应会回一个新的
+   `x-vqd-hash-1`，下一轮直接复用，不必每次取 status。
 4. 已知错误体：`{"action":"error","status":418,"type":"ERR_CHALLENGE"}`（校验值缺失）、
-   `{"type":"ERR_BN_LIMIT","overrideCode":"d0d7"}`（出口 IP 被机器人防护拦住）。
-5. 本机代理出口当前被拦（`ERR_BN_LIMIT`）。真机联调要换一条出口线路。
+   `{"type":"ERR_BN_LIMIT","overrideCode":"d0d7"|"8e04"}`（客户端指纹被机器人防护拦住）。
+5. 本机代理出口被拦（`ERR_BN_LIMIT`）。同机浏览器直连 duck.ai 可用，所以这是**客户端指纹**问题，
+   不是 IP 问题，也不是 `x-fe-version` 过期（实测现取的值与常量一致）。
 
 ## 三、会静默出错的坑
 
