@@ -200,7 +200,7 @@ export function streamFramesToOpenAI({ source, model, promptChars = 0, includeUs
           const read = readFrame(frame)
           if (read.kind === "error") throw errorFromFrame(read.payload)
           if (read.kind === "text") sendText(read.text)
-          if (read.terminal) break
+          if (isTerminal(read)) break
         }
         if (closed) return
         if (!sawText) sendText(EMPTY_ANSWER_NOTE)
@@ -241,6 +241,10 @@ export function streamFramesToOpenAI({ source, model, promptChars = 0, includeUs
   })
 }
 
+function isTerminal(read) {
+  return read.terminal === true || read.kind === "terminal"
+}
+
 export async function collectFrames(source) {
   const collected = []
   let terminal = false
@@ -248,7 +252,7 @@ export async function collectFrames(source) {
     const read = readFrame(frame)
     if (read.kind === "error") throw errorFromFrame(read.payload)
     if (read.kind === "text") collected.push(read.text)
-    if (read.terminal) {
+    if (isTerminal(read)) {
       terminal = true
       break
     }
@@ -317,7 +321,7 @@ export async function collectImage(source) {
     const read = readFrame(frame)
     if (read.kind === "error") throw errorFromFrame(read.payload)
     if (read.kind === "text") text += read.text
-    if (read.terminal) break
+    if (isTerminal(read)) break
   }
   if (failure && byId.size === 0) throw imageFailureError(failure)
   const images = order.map((key) => byId.get(key)).filter(Boolean)

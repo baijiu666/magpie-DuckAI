@@ -6,6 +6,7 @@ import {
   CHAT_BASE,
   CHAT_TIMEOUT_MS,
   CLIENT_REJECTED_FLOOR_MS,
+  UA,
   ICON,
   IMAGE_MODEL_ID,
   MINIMUM_GAP_MS,
@@ -31,6 +32,7 @@ import {
 } from "./src/models.mjs"
 import { buildHistory } from "./src/history.mjs"
 import { imageHistoryOf, imageResponseBody, imageTurnOptions, readImageRequest } from "./src/images.mjs"
+import { currentUserAgent } from "./src/identity.mjs"
 import { listCatalogue, openChatStream } from "./src/upstream.mjs"
 import { collectFrames, collectImage, completionOf, sseResponse, streamFramesToOpenAI, textChunks } from "./src/relay.mjs"
 import { buildUsageFor } from "./src/usage.mjs"
@@ -130,6 +132,7 @@ async function relayChat({
   statusBase,
   chatBase,
   jsa,
+  userAgent,
   sessionId,
   optionOn,
 }) {
@@ -172,6 +175,7 @@ async function relayChat({
       statusBase,
       chatBase,
       jsa,
+      userAgent,
       startedAt: sessionStartedAt(sessionId),
     })
   } catch (error) {
@@ -182,7 +186,10 @@ async function relayChat({
 
   if (!upstreamResponse.ok) {
     const upstreamText = await upstreamResponse.text().catch(() => "")
-    const mapped = classifyUpstream(upstreamResponse.status, upstreamText, { model: model.id })
+    const mapped = classifyUpstream(upstreamResponse.status, upstreamText, {
+      model: model.id,
+      userAgent,
+    })
     if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
     return errorResponse(
       mapped.status,
@@ -247,6 +254,7 @@ async function relayImage({
   statusBase,
   chatBase,
   jsa,
+  userAgent,
   sessionId,
 }) {
   let request
@@ -271,6 +279,7 @@ async function relayImage({
       statusBase,
       chatBase,
       jsa,
+      userAgent,
       startedAt: sessionStartedAt(sessionId),
     })
   } catch (error) {
@@ -281,7 +290,10 @@ async function relayImage({
 
   if (!upstreamResponse.ok) {
     const upstreamText = await upstreamResponse.text().catch(() => "")
-    const mapped = classifyUpstream(upstreamResponse.status, upstreamText, { model: request.model })
+    const mapped = classifyUpstream(upstreamResponse.status, upstreamText, {
+      model: request.model,
+      userAgent,
+    })
     if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
     return errorResponse(
       mapped.status,
@@ -319,11 +331,18 @@ async function relayImage({
   }
 }
 
-export const DuckAiPlugin = async (input = {}, options = {}) => {  const optionOn = (key) => input?.magpie?.option?.(PROVIDER, key) === true
+export const DuckAiPlugin = async (input = {}, options = {}) => {
+  const optionOn = (key) => input?.magpie?.option?.(PROVIDER, key) === true
   const fetchImpl = typeof options?.fetch === "function" ? options.fetch : fetch
   const statusBase = String(options?.apiBase || API_BASE).replace(/\/+$/, "")
   const chatBase = String(options?.chatBase || CHAT_BASE).replace(/\/+$/, "")
   const jsa = options?.jsa === true
+  const userAgent = (() => {
+    const injected = typeof options?.userAgent === "string" ? options.userAgent.trim() : ""
+    if (injected) return injected
+    if (typeof options?.fetch === "function") return UA
+    return currentUserAgent()
+  })()
   const minimumGapMs = Number.isFinite(options?.minGapMs) ? Math.max(0, Number(options.minGapMs)) : MINIMUM_GAP_MS
   const penaltyBaseMs = Number.isFinite(options?.penaltyBaseMs)
     ? Math.max(0, Number(options.penaltyBaseMs))
@@ -471,6 +490,7 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {  const optionO
                 statusBase,
                 chatBase,
                 jsa,
+                userAgent,
                 sessionId: sessionIdOf(requestInput, init),
               }
               return isImageRequest ? await relayImage(passthrough) : await relayChat({ ...passthrough, optionOn })

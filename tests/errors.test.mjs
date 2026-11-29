@@ -74,10 +74,14 @@ test("418 ERR_CHALLENGE is a human challenge, not a rate limit", () => {
   assert.match(mapped.message, /代理节点/, "switching nodes must be named as the way to lose the window")
 })
 
-test("a bare 418 without a known ERR_ type stays a rate limit", () => {
-  const mapped = classifyUpstream(418, "<html>blocked</html>")
-  assert.equal(mapped.status, 429)
-  assert.equal(mapped.code, CODES.rateLimited)
+test("a bare 418 is treated as a human challenge, a bare 429 as a rate limit", () => {
+  const bare418 = classifyUpstream(418, "<html>blocked</html>")
+  assert.equal(bare418.status, 502)
+  assert.equal(bare418.code, CODES.needsHumanChallenge)
+
+  const bare429 = classifyUpstream(429, "")
+  assert.equal(bare429.status, 429)
+  assert.equal(bare429.code, CODES.rateLimited)
 })
 
 test("input-limit errors answer 400", () => {

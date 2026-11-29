@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 import { createRequire } from "node:module"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
 
 const PLAYWRIGHT_HOME = "D:/AI/magpie/magpie-hub/package.json"
+const IDENTITY_FILE = "magpie-duckai-client.json"
 const CHAT_ENDPOINT = "https://duck.ai/duckchat/v1/chat"
 const CHAT_PAGE = "https://duck.ai/chat"
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+let activeUserAgent = USER_AGENT
 const POLL_TIMEOUT_MS = Number(process.env.DUCKAI_TRUST_TIMEOUT_MS || 600_000)
 const POLL_INTERVAL_MS = Number(process.env.DUCKAI_TRUST_INTERVAL_MS || 15_000)
 
@@ -30,7 +35,7 @@ async function probeOnce() {
       headers: {
         "content-type": "application/json",
         accept: "text/event-stream",
-        "user-agent": USER_AGENT,
+        "user-agent": activeUserAgent,
         "sec-fetch-mode": "cors",
       },
       body: JSON.stringify({
@@ -68,6 +73,20 @@ const page = await context.newPage()
 
 console.log("1) 打开 https://duck.ai/chat（系统 Chrome，有头）")
 await page.goto(CHAT_PAGE, { waitUntil: "domcontentloaded" })
+
+const browserUserAgent = await page.evaluate(() => navigator.userAgent).catch(() => "")
+if (browserUserAgent) {
+  activeUserAgent = browserUserAgent
+  const chromeMajor = /Chrome\/(\d+)\./.exec(browserUserAgent)?.[1] ?? ""
+  const file = join(homedir(), ".cache", "magpie", IDENTITY_FILE)
+  try {
+    mkdirSync(join(homedir(), ".cache", "magpie"), { recursive: true })
+    writeFileSync(file, `${JSON.stringify({ userAgent: browserUserAgent, chromeMajor, savedAt: Date.now() }, null, 2)}\n`)
+    console.log(`   已记录本次客户端身份（Chrome ${chromeMajor || "?"}）：${file}`)
+  } catch (error) {
+    console.error(`   记不下身份文件（${error?.message ?? error}）；插件仍会用推导出的 UA。`)
+  }
+}
 
 const consentSelectors = [
   'button:has-text("Continue")',

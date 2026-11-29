@@ -7,7 +7,6 @@ import {
   CHALLENGE_TIMEOUT_MS,
   CHAT_BASE,
   CHAT_PATH,
-  FE_VERSION,
   MODELS_PATH,
   SITE,
   STATUS_PATH,
@@ -566,11 +565,10 @@ export async function runChallenge(source, { userAgent = UA, timeoutMs = CHALLEN
   try {
     result = await vm.runInNewContext(String(source) + "\n", scope, { timeout: timeoutMs })
   } catch (error) {
-    throw new ApiError(`Duck.ai 的校验脚本执行失败：${error?.message ?? String(error)}`, {
-      status: 429,
-      code: CODES.rateLimited,
-      retryHint: "challenge",
-    })
+    throw new ApiError(
+      `Duck.ai 下发的校验脚本跑不起来（${error?.message ?? String(error)}）：这属于人为验证问题，退避重试解决不了。请在同一个网络里用桌面前端页解一次鸭子方块。`,
+      { status: 502, code: CODES.needsHumanChallenge },
+    )
   }
   await new Promise((resolve) => setTimeout(resolve, 0))
   return result
@@ -586,10 +584,9 @@ export async function buildChallengeHeader({
   const result = await runChallenge(source, { userAgent, timeoutMs })
   const clientHashes = Array.isArray(result?.client_hashes) ? result.client_hashes : null
   if (!clientHashes) {
-    throw new ApiError("Duck.ai 的校验脚本没有返回 client_hashes", {
-      status: 429,
-      code: CODES.rateLimited,
-      retryHint: "challenge",
+    throw new ApiError("Duck.ai 的校验脚本没有返回 client_hashes：这同样属于人为验证问题，退避重试解决不了。", {
+      status: 502,
+      code: CODES.needsHumanChallenge,
     })
   }
   const hashed = await Promise.all(clientHashes.map((value) => Promise.resolve(sha256Base64(String(value)))))
@@ -648,6 +645,12 @@ export function forgetChallenge() {
 
 export function currentChallengeHeader() {
   return rotatedChallengeHeader
+}
+
+function takeRotatedChallenge() {
+  const value = rotatedChallengeHeader
+  rotatedChallengeHeader = ""
+  return value
 }
 
 export function adoptResponseChallenge(response) {
@@ -743,67 +746,7 @@ export async function buildFreshChallenge({
     : new ApiError("Duck.ai 的校验值取不到", { status: 429, code: CODES.rateLimited, retryHint: "challenge" })
 }
 
-export function buildFeSignals({ startedAt = Date.now(), events = [], endedAt = 0 } = {}) {
-  const trimmedEvents = Array.isArray(events) ? events.slice(0, 50) : []
-  return Buffer.from(
-    JSON.stringify({ start: startedAt, events: trimmedEvents, end: endedAt }),
-    "utf8",
-  ).toString("base64")
-}
-
-const FE_VERSION_ATTRIBUTE_PATTERN =
-  /data-version-tag="([^"]+)"[\s\S]{0,240}?data-version-sha="([^"]+)"/
-
-const FE_VERSION_TTL_MS = 86_400_000
-
-let discoveredFeVersion = ""
-
-let discoveredFeVersionAt = 0
-
-let feVersionDiscoveryFailed = false
-
-export function forgetFeVersion() {
-  discoveredFeVersion = ""
-  discoveredFeVersionAt = 0
-  feVersionDiscoveryFailed = false
-}
-
-export async function resolveFeVersion({
-  fetchImpl = fetch,
-  siteBase = SITE,
-  userAgent = UA,
-  signal,
-  now = Date.now,
-} = {}) {
-  if (discoveredFeVersion && now() - discoveredFeVersionAt < FE_VERSION_TTL_MS) return discoveredFeVersion
-  if (feVersionDiscoveryFailed) return FE_VERSION
-  const timeout = AbortSignal.timeout(8_000)
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
-  let response
-  try {
-    response = await fetchImpl(`${siteBase}/`, {
-      method: "GET",
-      headers: { "user-agent": userAgent, accept: "text/html" },
-      signal: combined,
-    })
-  } catch {
-    feVersionDiscoveryFailed = true
-    return FE_VERSION
-  }
-  if (!response.ok) {
-    feVersionDiscoveryFailed = true
-    return FE_VERSION
-  }
-  const html = await response.text().catch(() => "")
-  const found = FE_VERSION_ATTRIBUTE_PATTERN.exec(html)
-  if (!found) {
-    feVersionDiscoveryFailed = true
-    return FE_VERSION
-  }
-  discoveredFeVersion = `${found[1]}-${found[2]}`
-  discoveredFeVersionAt = now()
-  return discoveredFeVersion
-}
+export { forgetClientIdentity, forgetFeVersion } from "./identity.mjs"
 
 export function buildChatBody({ history, model, reasoningEffort = "none", image = false }) {
   const body = {
@@ -910,9 +853,10 @@ export async function openChatStream({
 } = {}) {
   const body = buildChatBody({ history, model, reasoningEffort, image })
   const settings = { fetchImpl, chatBase, userAgent, body, signal }
-  let response = await postChat({ ...settings, challengeHeader })
+  const rotated = challengeHeader || (jsa === true ? takeRotatedChallenge() : "")
+  let response = await postChat({ ...settings, challengeHeader: rotated })
 
-  if (jsa === true && !challengeHeader && (response.status === 418 || response.status === 403)) {
+  if (jsa === true && !rotated && (response.status === 418 || response.status === 403)) {
     const probeText = await response.clone().text().catch(() => "")
     if (parseUpstreamBody(probeText).type === "ERR_CHALLENGE") {
       let freshChallenge = ""
@@ -936,7 +880,7 @@ export async function openChatStream({
     }
   }
 
-  adoptResponseChallenge(response)
+  if (jsa === true) adoptResponseChallenge(response)
   return requireStreamResponse(response)
 }
 

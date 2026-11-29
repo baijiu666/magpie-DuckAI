@@ -109,8 +109,31 @@
    文案改指 `scripts/trust.mjs`。`CODES` 现在十一个。
 5. **`scripts/trust.mjs`**：操作者工具。用 `createRequire("D:/AI/magpie/magpie-hub/package.json")` 解析
    Playwright（不写进 `package.json`，找不到时退出码 2 并给出安装命令）；开系统 Chrome 有头，
-   打开 `https://duck.ai/chat`，点掉 Continue 卡片，等人解鸭子方块，然后每 15 秒用一次纯 Node 探测，
+   打开 `https://duck.ai/chat`，点掉 Continue 卡片，**把页面上的 `navigator.userAgent` 原文写进
+   `~/.cache/magpie/magpie-duckai-client.json`**，等人解鸭子方块，然后每 15 秒用该 UA 发一次纯 Node 探测，
    拿到 200 或超时退出。**插件运行时绝不 import 任何浏览器代码。**
+
+## 四之三、客户端身份（task-15）
+
+1. 门的键是 **「出口 IP + UA 里的确切客户端身份」**（同一 IP 同一分钟实测：Chrome/158 → 200，
+   Chrome/159、Chrome/141、无 Chrome token → `ERR_CHALLENGE e1b9`）。所以 UA 不能写死。
+2. `src/identity.mjs` 的优先级：`MAGPIE_DUCKAI_UA` 环境变量 → `trust.mjs` 落盘的身份（仅当其 Chrome 大版本
+   与本机当前 Chrome 大版本一致）→ 读 `chrome.exe` 的 `ProductVersion` 取大版本套
+   `Chrome/<major>.0.0.0` → `context.mjs` 的 `UA` 常量。缓存 10 分钟，`forgetClientIdentity()` 强制重算。
+3. Chrome 自动升级会换掉 UA，等于信任作废：需要重跑 `trust.mjs`。这一条写进了 `ERR_CHALLENGE` 的文案
+   （会打印本次发出的 Chrome 版本）与 AGENTS 第九节。
+4. 已删除的死件：`buildFeSignals`、`resolveFeVersion` 与 fe-version 缓存（四头传输不再需要）；
+   `forgetFeVersion` 保留为 `forgetClientIdentity` 的别名（测试 helper 在重置时按旧名调用）。
+5. 轮换挑战不再是无主状态：`jsa: true` 时读一次 `takeRotatedChallenge()`（读后即清），成功后
+   `adoptResponseChallenge()` 写回；默认路径既不读也不写。
+6. **真机验证（2026-11-30 02:0x，经 127.0.0.1:7890）**：UA 换成从本机 Chrome 158 推导出的
+   `Chrome/158.0.0.0` 后，`node scripts/probe-live.mjs` 拿到 **HTTP 200 + 16 帧 + [DONE]**，
+   回答「我是由DuckDuckGo提供的AI助手。」（1.4 s）；`node scripts/probe-image.mjs` 拿到
+   **1 张 image/jpeg 1024x1024、base64 121040 字节**（14.6 s）。同一出口用 `Chrome/141` 时是
+   `ERR_CHALLENGE` —— 所以「门键 = IP + UA」这条在插件里是实测成立的。
+7. 测试与自查保持绿：**136 tests / 149 checkpoints**。测试注入 `fetch` 时用 `context.mjs` 的固定
+   `UA`（hermetic），只有真实传输才走机器推导，所以测试不受本机 Chrome 版本影响；也可用
+   `options.userAgent` 或 `MAGPIE_DUCKAI_UA` 显式指定。
 
 ## 五、task-4 必须覆盖
 

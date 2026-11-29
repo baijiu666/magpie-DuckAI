@@ -149,17 +149,20 @@ function upstreamDetailOf(body, status) {
   return detail || `HTTP ${status}`
 }
 
-export function classifyUpstream(status, text, { model = "" } = {}) {
+export function classifyUpstream(status, text, { model = "", userAgent = "" } = {}) {
   const body = parseUpstreamBody(text)
   const upstreamType = body.type
   const detail = upstreamDetailOf(body, status)
   const modelNote = model ? `（请求的模型：${model}）` : ""
+  const identityNote = userAgent
+    ? `（本次发出的客户端身份：${/Chrome\/([\d.]+)/.exec(userAgent)?.[1] ?? "非 Chrome 标识"}）`
+    : ""
 
   if (upstreamType === "ERR_CHALLENGE") {
     return {
       status: 502,
       code: CODES.needsHumanChallenge,
-      message: `Duck.ai 要求在浏览器里做一次性人机验证（${detail}${modelNote}）：这条信任是**按出口网络/IP**记的，不是按账号，也没有 cookie。请在同一个网络的桌面 Chrome 里打开 https://duck.ai/chat，关掉 Continue 卡片并解一次「选出含鸭子的方块」，然后立刻重试；换代理节点会让刚打开的信任窗口作废（插件和浏览器同时失效）。`,
+      message: `Duck.ai 要求在浏览器里做一次性人机验证，而且当前客户端身份与已验证的那个不一致${identityNote}${detail}${modelNote}。这条信任是**按出口网络/IP 加 UA 里的确切身份**记的，不是按账号，也没有 cookie；Chrome 自动升级换掉 UA、或换代理节点，都会让窗口作废（插件和用户的浏览器同时失效）。请在同一个网络的桌面 Chrome 里打开 https://duck.ai/chat，解一次鸭子方块，再跑 node scripts/trust.mjs 把这次的身份记下来。`,
     }
   }
 

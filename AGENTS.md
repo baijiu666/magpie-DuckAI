@@ -25,6 +25,7 @@ messages[] 数组      SSE 期望                    JSA 默认不发（jsa 开�
 | `src/relay.mjs` | 上游帧 → OpenAI SSE；帧解析只有 `readFrame` 一个小函数 |
 | `src/images.mjs` | `/v1/images/generations` 的入参校验与响应形状 |
 | `src/upstream.mjs` | 最小传输（四个头）、可选 JSA（`jsa`）、对话 POST、网络错误归一 |
+| `src/identity.mjs` | 客户端 UA：本机 Chrome 版本推导 + `trust.mjs` 落盘的身份 + 缓存/失效 |
 | `src/errors.mjs` | 错误词表、上游错误分类、`X-Magpie-Sign-In: kept` |
 | `src/usage.mjs` | 一条免登录窗口，`used` 必填 |
 | `src/throttle.mjs` | 串行闸门 + 最小间隔 + 失败退避（人机验证不触发冷却） |
@@ -43,11 +44,27 @@ messages[] 数组      SSE 期望                    JSA 默认不发（jsa 开�
    `user-agent`（任意非空；我们用稳定 Chrome UA）、`sec-fetch-mode: cors`。
    不需要 cookie、`sec-ch-ua`、`x-vqd-hash-1`、`x-fe-version`、`x-fe-signals`、`x-duckai-*`，也不需要 TLS 伪装。
 4. 门是**两级**：① 形状（有 UA + `sec-fetch-mode`）不过 → `418 ERR_BN_LIMIT`，**不给人机验证**，
-   重试无用；② 出口 IP 的服务端信任态，冷 IP 会回 `418 ERR_CHALLENGE`（body 里 `cd.p` 是 3×3 鸭子的 9 个
-   方块 sha1）。在浏览器里解一次 → 该 IP 变可信 → **任何传输方式都过**（含 Node、含 headless）。
-   信任**按 IP 记、没有 cookie**，实测至少 7 分钟，真实 TTL 未知；换代理节点会让插件和浏览器同时失效。
-5. `x-vqd-hash-1`（JSA）**不再是必需品**：默认不发。只有开了 `jsa` 开关且上游回 `ERR_CHALLENGE` 时，
+   重试无用；② 信任态，键是 **「出口 IP + UA 里的确切客户端身份」**，冷 IP 回 `418 ERR_CHALLENGE`
+   （body 里 `cd.p` 是 3×3 鸭子的 9 个方块 sha1）。在浏览器里解一次 → 该「IP + 该 UA」变可信 →
+   Node 直连就 200。实测同一 IP 同一分钟：`Chrome/158.0.0.0` 200，`Chrome/159`、`Chrome/141`、
+   `Chrome/1`、无 Chrome token、`node` 全部 `ERR_CHALLENGE e1b9`；curl/Firefox 是 `ERR_BN_LIMIT`。
+   **没有 cookie**，实测至少 7 分钟，TTL 未知；换代理节点、或 Chrome 自动升级换掉 UA，窗口都作废。
+5. `x-vqd-hash-1`（JSA）**不是必需品**：默认不发。只有开了 `jsa` 开关且上游回 `ERR_CHALLENGE` 时，
    才顺手取一次挑战重试一次；取不到就照原样返回，绝不因为挑战失败挡住一个本来能过的请求。
+
+## 二之一、客户端身份（UA）怎么来
+
+`src/identity.mjs` 按这个顺序定 UA，**没有写死的版本号**：
+
+1. 环境变量 `MAGPIE_DUCKAI_UA`（调试用）。
+2. `~/.cache/magpie/magpie-duckai-client.json` —— `scripts/trust.mjs` 引导时从页面读到的
+   `navigator.userAgent` 原文；只有它记的 Chrome 大版本与**本机已装 Chrome 的当前大版本一致**时才采用，
+   否则视为过期（Chrome 升级 = 信任作废，必须重新引导）。
+3. 本机已装 Chrome 的版本：读 `chrome.exe` 的 `VersionInfo.ProductVersion`，取大版本，套
+   `Chrome/<major>.0.0.0` 模板（与 Chrome 自己在 UA 里的写法一致）。
+4. 都拿不到时退回 `context.mjs` 的 `UA` 常量。
+
+结果缓存 10 分钟；`forgetClientIdentity()` 可强制重算。运行时不 import 任何浏览器代码，UA 只是一个字符串。
 
 ## 二之二、图像生成（2026-11-30 从 bundle 取证）
 
@@ -127,8 +144,8 @@ magpie plugin login duckai 1
 ## 七、测试与自查（task-4）
 
 ```bash
-node --test              # 139 个测试，本地假上游（node:http 监听 127.0.0.1:0），零网络
-node scripts/check.mjs   # 138 个形状检查点，退出码非 0 = 不合规
+node --test              # 136 个测试，本地假上游（node:http 监听 127.0.0.1:0），零网络
+node scripts/check.mjs   # 149 个形状检查点，退出码非 0 = 不合规
 ```
 
 - 测试按模块分文件：`tests/challenge.test.mjs`（握手与挑战）、`models`、`history`、`relay`、
@@ -157,9 +174,10 @@ node scripts/check.mjs   # 138 个形状检查点，退出码非 0 = 不合规
 
 1. **形状门**：`user-agent` 与 `sec-fetch-mode` 缺一不可。缺了 → `418 ERR_BN_LIMIT`
    （`80a6` 无 UA / `9fb9` 无 sec-fetch-mode），**不给人机验证**，重试无用。
-2. **信任门**：按出口 IP 的服务端状态，冷 IP 回 `418 ERR_CHALLENGE`（`cd.p` = 3×3 鸭子方块）。
-   在浏览器里解一次即可，之后 Node 直连就 200；**没有 cookie**，实测至少 7 分钟，TTL 未知。
-   换代理节点 = 换了 IP = 窗口作废，插件和用户的浏览器同时失效。
+2. **信任门**：按「出口 IP + UA 里的确切身份」记的服务端状态，冷 IP 回 `418 ERR_CHALLENGE`
+   （`cd.p` = 3×3 鸭子方块）。在桌面 Chrome 里解一次即可；**没有 cookie**，实测至少 7 分钟，TTL 未知。
+   换代理节点 = 换 IP，Chrome 升级 = 换 UA —— 两种都会让窗口作废，插件和用户的浏览器同时失效。
+   引导脚本 `node scripts/trust.mjs` 会把这次的身份写进 `~/.cache/magpie/magpie-duckai-client.json`。
 3. 错误出口固定两条：
    - `418 ERR_CHALLENGE` → 502 `needs_human_challenge`：让用户在同一网络用 Chrome 打开
      `https://duck.ai/chat` 解一次鸭子方块，然后立刻重试。**不重试、不长冷却**。

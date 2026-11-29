@@ -108,10 +108,10 @@ export function resolveModel(rawModel) {
   const id = normaliseModelId(rawModel)
   if (!id) return null
   if (id === IMAGE_DEFINITION.id) return IMAGE_DEFINITION
-  const fallback = FALLBACK_BY_ID.get(id)
-  if (fallback) return fallback
   const live = liveDefinitions.find((definition) => definition.id === id)
-  return live ?? null
+  if (live) return live
+  if (liveDefinitions.length > 0) return null
+  return FALLBACK_BY_ID.get(id) ?? null
 }
 
 export function modelSupportsImage(definition) {

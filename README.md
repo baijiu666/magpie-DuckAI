@@ -4,11 +4,22 @@
 
 ## 功能
 
-- **6 个免登录模型**：GPT-6 Luna、GPT-5.4 mini、Claude Haiku 5.5、Mistral Small 4、gpt-oss 120B、Gemma 4 31B。
-- **OpenAI 兼容**：标准 `messages`、SSE 流式、多轮与 system 提示词都照常。
-- **免费**：没有账号、没有额度、没有 API key。
-- **图像生成**：本插件里叫 `duckai/gpt-image-2-5`，一次一张，返回 base64。
-- **不传附件**：本通道只转发文字，聊天里的图片和文件会替换成一句说明。
+- **6 个免登录模型**（GPT-6 Luna、Claude Haiku 5.5、Mistral、gpt-oss、Gemma 等）；OpenAI 兼容：
+  标准 `messages`、SSE 流式、多轮、system 提示词都照常。
+- **图像生成** `duckai/gpt-image-2-5`：一次一张，返回 base64。
+- **纯 Node**：零依赖、不装浏览器，插件本身不 import 任何浏览器代码。
+- **不传附件**：聊天里的图片和文件会替换成一句说明。
+
+## 第一次使用
+
+上游按**出口网络/IP**记一次性人机验证，先跑一次：
+
+```bash
+node scripts/trust.mjs
+```
+
+系统 Chrome 会打开 duck.ai，解一次「选出含鸭子的方块」即可；之后插件在纯 Node 里直连。
+换代理节点 = 换网络，验证作废，要重跑一次。
 
 ## 安装
 
@@ -18,14 +29,17 @@ magpie plugin add github:baijiu666/magpie-DuckAI
 
 ## 使用
 
-作为 magpie 插件加载后，在 provider 列表里选择 **Duck.ai**，点「无需登录 · 直接启用」即可对话。
+在 provider 列表里选择 **Duck.ai**，点「无需登录 · 直接启用」。
+
+## 两个 418 别当限流
+
+`needs_human_challenge` = 在等你解验证；`upstream_client_rejected` = 形状或网络没过，先跑 `trust.mjs`。
+两者都不是限流、不是额度、不是账号问题；完整码表见 `ERROR-CODES.md`。
 
 ## 说明
 
-- 图像入口的 id 是**我们自己起的**：上游不公布图像模型 id，「GPT Image 2.5」只是服务端随结果
-  下发的显示名。图像帧的形状来自前端 bundle 的静态取证，不是真机抓包 —— 本插件的出口会被上游的
-  机器人防护拦下，原因与处理见 `ERROR-CODES.md`。
-- 聊天接口对图像模型回 400：图像只能走 `/v1/images/generations`。
+图像入口的 id 是**我们自己起的**（上游不公布图像模型 id，「GPT Image 2.5」只是服务端下发的显示名）；
+图像帧形状来自前端 bundle 的静态取证，不是真机抓包。
 
 ## 自检
 

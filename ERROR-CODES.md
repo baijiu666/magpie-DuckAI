@@ -20,24 +20,28 @@
 
 ## 两种 418 不是一回事
 
-上游的机器人防护用同一个 418 状态表达两件事，插件必须分开报：
+插件的请求只带四个头：`content-type`、`accept: text/event-stream`、`user-agent`、`sec-fetch-mode: cors`。
+缺 UA 或少 `sec-fetch-mode` 就是形状门失败；形状没问题但这条 IP 还没被信任，就是信任门。
 
 | 状态 | 上游类型 | 含义 | 该做什么 |
 |---|---|---|---|
-| `upstream_client_rejected` | `ERR_BN_LIMIT` | 这个客户端形状不被接受，或这条网络还没通过验证 | 打开信任窗口或换客户端；**不要**当成限流 |
-| `needs_human_challenge` | `ERR_CHALLENGE` | 这条网络/IP 要求一次性人机验证 | 在浏览器里解一次方块；**不要**循环重试 |
+| `upstream_client_rejected` | `ERR_BN_LIMIT` | 形状不被接受（`80a6` 无 UA / `9fb9` 无 `sec-fetch-mode`），或这条网络还没验证 | 修形状或打开信任窗口；**不要**当成限流 |
+| `needs_human_challenge` | `ERR_CHALLENGE`（以及没带错误类型的裸 418） | 这条网络/IP 要求一次性人机验证 | 在浏览器里解一次方块；**不要**循环重试 |
 
 两个都不是配额问题，都不吃指数退避阶梯：一个是人的动作，一个是信任窗口。
 
 ## 信任窗口
 
 - 信任是**按出口网络/IP**记的，不是按账号，也没有 cookie。上游在服务端记：通过验证后，
-  这台机器上的浏览器和插件（同一个出口）都算可信。
-- 打开方式：在同一个网络的桌面 Chrome 里打开 `https://duck.ai/chat`，关掉 Continue 卡片，
-  解一次「选出含鸭子的方块」。`node scripts/trust.mjs` 是给运维用的同一件事的有头 Chrome 工具，
-  **不是运行时依赖**：插件本身是纯 Node，不 import 任何浏览器代码。
-- 窗口打开之后，插件在纯 Node 里就能直连，不需要浏览器。
+  这台机器上的浏览器和插件（同一个出口）都算可信，**任何传输方式都过**（含纯 Node、含 headless）。
+- 打开方式：`node scripts/trust.mjs`。它用 Playwright 启动**系统 Chrome（有头）**，打开
+  `https://duck.ai/chat`，人工解一次「选出含鸭子的方块」，之后每 15 秒用一次纯 Node 请求探一次，
+  最多 600 秒（`DUCKAI_TRUST_INTERVAL_MS` / `DUCKAI_TRUST_TIMEOUT_MS` 可覆盖）。
+  Playwright 从 `D:/AI/magpie/magpie-hub/package.json` 解析，**不写进本仓库的依赖**。
+- 插件运行时**不 import 任何浏览器代码**：`scripts/trust.mjs` 是运维工具，不是运行时依赖。
 - **换代理节点 = 换网络**：刚打开的窗口立刻作废，浏览器和插件同时失效，要重新验证。
+- `jsa` 开关（默认关）：开了以后，被 `ERR_CHALLENGE` 拒时会顺手取一次 JSA 挑战重试一次；
+  取不到就照原样把错误报出来，**绝不因为挑战失败挡住一个本来能过的请求**。
 
 ## 图像
 

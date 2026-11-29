@@ -12,8 +12,19 @@ export const CHAT_BASE = "https://duck.ai"
 
 export const SDK = "@ai-sdk/openai-compatible"
 
-export const UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+export const UA_TEMPLATE =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%MAJOR%.0.0.0 Safari/537.36"
+
+export const UA = UA_TEMPLATE.replace("%MAJOR%", "141")
+
+export const CHROME_PATHS = Object.freeze([
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+])
+
+export const IDENTITY_FILE = "magpie-duckai-client.json"
+
+export const IDENTITY_CACHE_MS = 600_000
 
 export const STATUS_PATH = "/duckchat/v1/status"
 

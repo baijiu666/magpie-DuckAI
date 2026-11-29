@@ -45,7 +45,9 @@
   "scripts": {
     "test": "node --test",
     "check": "node scripts/check.mjs",
-    "probe": "node scripts/probe-live.mjs"
+    "trust": "node scripts/trust.mjs",
+    "probe": "node scripts/probe-live.mjs",
+    "probe:image": "node scripts/probe-image.mjs"
   },
   "repository": {
     "type": "git",
