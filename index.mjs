@@ -105,10 +105,14 @@ function highestEffortOf(efforts) {
 }
 
 function reasoningEffortFor(model, optionOn) {
-  const granted = grantedEfforts(model).filter((effort) => effort !== "none")
-  if (!optionOn("reasoning_mode") || granted.length === 0) return "none"
+  const granted = grantedEfforts(model)
+  if (granted.length === 0) return ""
+  const quickEffort = granted.includes("none") ? "none" : granted[0]
+  if (!optionOn("reasoning_mode")) return quickEffort
+  const reasoningChoices = granted.filter((effort) => effort !== "none")
+  if (reasoningChoices.length === 0) return quickEffort
   if (optionOn("reasoning_medium") && granted.includes("medium")) return "medium"
-  return highestEffortOf(granted)
+  return highestEffortOf(reasoningChoices)
 }
 
 function modelsResponse() {

@@ -743,7 +743,10 @@ export async function buildFreshChallenge({
   }
   throw lastError instanceof ApiError
     ? lastError
-    : new ApiError("Duck.ai 的校验值取不到", { status: 429, code: CODES.rateLimited, retryHint: "challenge" })
+    : new ApiError("Duck.ai 的校验值取不到：这属于人为验证问题，退避重试解决不了。", {
+        status: 502,
+        code: CODES.needsHumanChallenge,
+      })
 }
 
 export { forgetClientIdentity, forgetFeVersion } from "./identity.mjs"
@@ -753,7 +756,6 @@ export function buildChatBody({ history, model, reasoningEffort = "none", image 
     model: String(model ?? ""),
     messages: Array.isArray(history) ? history : [],
     canUseTools: image === true,
-    reasoningEffort: String(reasoningEffort || "none"),
     canUseApproxLocation: null,
     canDelegateImageGeneration: image === true ? true : null,
     canUseWebSearch: false,
@@ -761,6 +763,8 @@ export function buildChatBody({ history, model, reasoningEffort = "none", image 
     replySuggestionsVersion: 1,
     canShowGreeting: false,
   }
+  const effort = String(reasoningEffort ?? "").trim()
+  if (effort) body.reasoningEffort = effort
   if (image === true) body.metadata = { toolChoice: { GenerateImage: true } }
   return body
 }
