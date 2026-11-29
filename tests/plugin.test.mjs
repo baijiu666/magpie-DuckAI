@@ -43,7 +43,7 @@ const assistant = (value) => ({ action: "success", role: "assistant", ...value }
 
 const REASONING_INPUT = { magpie: { option: (provider, key) => key === "reasoning_mode" } }
 const REASONING_MEDIUM_INPUT = {
-  magpie: { option: (provider, key) => key === "reasoning_mode" || key === "reasoning_medium" },
+  magpie: { option: (provider, key) => key === "reasoning_mode" || key === "removed_option_from_0_1_2" },
 }
 
 test("streaming chat relays the assistant role, the deltas, finish_reason and [DONE]", async () => {
@@ -398,7 +398,7 @@ test("with the reasoning option on, each model asks for its highest non-none gra
   }
 })
 
-test("reasoning_medium cannot force a tier the table does not grant", async () => {
+test("an unknown option key cannot force a tier the model does not grant", async () => {
   const seen = new Set()
   const { upstream, loader } = await chatUpstream(
     (request, response, body) => {

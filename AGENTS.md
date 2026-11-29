@@ -145,7 +145,7 @@ magpie plugin login duckai 1
 
 ```bash
 node --test              # 136 个测试，本地假上游（node:http 监听 127.0.0.1:0），零网络
-node scripts/check.mjs   # 151 个形状检查点，退出码非 0 = 不合规
+node scripts/check.mjs   # 150 个形状检查点，退出码非 0 = 不合规
 ```
 
 - 测试按模块分文件：`tests/challenge.test.mjs`（握手与挑战）、`models`、`history`、`relay`、

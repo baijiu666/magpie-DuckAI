@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.1.3 — 2026-11-30
+
+- 插件图标换成 Duck.ai 官方 `favicon-96x96.png`（`data:image/png;base64`，11 862 字符，`package.json` 与 `src/context.mjs` 同一字符串），不再用手绘鸭子 SVG。
+- `auth.options` 收成一个「推理模式」开关，说明缩到一行；删除冗余的 `reasoning_medium`（授予集合逻辑已经会取最高的非 `none` 档）。
+
 ## 0.1.2 — 2026-11-30
 
 - 地区限制独立成码：`ERR_COUNTRY_NOT_SUPPORTED` → 403 `upstream_country_not_supported`，不再归一成
