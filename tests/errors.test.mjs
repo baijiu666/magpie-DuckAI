@@ -18,6 +18,7 @@ const DOCUMENTED_CODES = {
   modelNotFound: "model_not_found",
   rateLimited: "rate_limited",
   clientRejected: "upstream_client_rejected",
+  countryNotSupported: "upstream_country_not_supported",
   needsHumanChallenge: "needs_human_challenge",
   signInRequired: "sign_in_required",
   upstreamUnavailable: "upstream_unavailable",
@@ -121,11 +122,14 @@ test("a removed model answers 404 without asking the user to sign in", () => {
   }
 })
 
-test("a blocked country answers 403 and keeps the account", () => {
+test("a blocked country answers 403 and is not a sign-in problem", () => {
   const mapped = classifyUpstream(403, upstreamError("ERR_COUNTRY_NOT_SUPPORTED"))
   assert.equal(mapped.status, 403)
-  assert.equal(mapped.code, CODES.signInRequired)
-  assert.equal(mapped.keepSignIn, true)
+  assert.equal(mapped.code, CODES.countryNotSupported)
+  assert.notEqual(mapped.code, CODES.signInRequired)
+  assert.notEqual(mapped.keepSignIn, true, "a region restriction must not ask for a sign-in")
+  assert.match(mapped.message, /地区/)
+  assert.match(mapped.message, /不是登录问题/)
 })
 
 test("refusals and bad requests answer 400", () => {
@@ -221,6 +225,10 @@ test("errorResponse carries the OpenAI error envelope and the sign-in hint", asy
     const kept = errorResponse(status, CODES.signInRequired, "keep")
     assert.equal(kept.headers.get("x-magpie-sign-in"), "kept", String(status))
   }
+
+  const region = errorResponse(403, CODES.countryNotSupported, "not available here")
+  assert.equal(region.status, 403)
+  assert.equal(region.headers.get("x-magpie-sign-in"), null, "a region restriction must not mark the account")
 
   const custom = errorResponse(403, CODES.signInRequired, "x", { "x-magpie-sign-in": "kept" })
   assert.equal(custom.headers.get("x-magpie-sign-in"), "kept")

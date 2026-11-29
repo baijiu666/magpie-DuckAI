@@ -8,10 +8,11 @@
 |---|---|---|---|
 | `invalid_request` | 400 | 请求体不是 JSON；`messages` 全空；`ERR_INPUT_LIMIT` / `ERR_SELECTION_INPUT_LIMIT` / `ERR_REFUSAL` / `ERR_BAD_REQUEST`；图像参数越界（`n>1`、非 `auto`/`1024x1024` 的 `size`、`response_format:"url"`） | 改请求本身，别换号 |
 | `model_not_found` | 404 | `resolveModel` 不认识这个 id；上游 `ERR_MODEL_*`（模型下线或不再免登录） | 只搁置这个模型，其它模型照用 |
-| `rate_limited` | 429 | `ERR_RATE_LIMIT` / `ERR_USER_LIMIT` / `ERR_SERVICE_LIMIT` / `ERR_OUTPUT_LIMIT` / `ERR_CONVERSATION_LIMIT` / `ERR_IMAGE_GENERATION_LIMIT`，或裸 418/429 限流 | 稍后重试 |
+| `rate_limited` | 429 | `ERR_RATE_LIMIT` / `ERR_USER_LIMIT` / `ERR_SERVICE_LIMIT` / `ERR_OUTPUT_LIMIT` / `ERR_CONVERSATION_LIMIT` / `ERR_IMAGE_GENERATION_LIMIT`，或裸 429 限流（裸 418 不算限流，见下面两种 418 表） | 稍后重试 |
 | `upstream_client_rejected` | 502 | **客户端/网络不被接受**：`418 ERR_BN_LIMIT`（`9fb9`/`80a6` = 少了 UA 或 `sec-fetch-mode` 这类客户端形状问题；其它 overrideCode = 这条网络还没通过验证） | 先在同一个网络里打开信任窗口（`node scripts/trust.mjs`），再用 `node scripts/probe-live.mjs` 复查。**不是限流、不是额度**，也不要连续重试 |
-| `needs_human_challenge` | 502 | **要人机验证**：`418 ERR_CHALLENGE`，body 带 `cd.p`（九个 tile 的 sha1，3×3「选出含鸭子的方块」）。这是**按出口网络/IP 的一次性验证** | 在同一个网络的桌面 Chrome 里打开 `https://duck.ai/chat`，关掉 Continue 卡片、解一次方块，然后立刻重试。**不是限流**，重试循环没有意义 |
-| `sign_in_required` | 403 | `ERR_COUNTRY_NOT_SUPPORTED`，或裸 401/403 | 换一条出口线路。响应带 `X-Magpie-Sign-In: kept`，不要摘账号 |
+| `upstream_country_not_supported` | 403 | **地区限制**：`ERR_COUNTRY_NOT_SUPPORTED`，这个出口地区不提供服务 | 换一条能被 duck.ai 服务的线路。这是地区问题，**不是登录问题**：响应**不带** `X-Magpie-Sign-In: kept`，不要摘账号，也别催用户重登 |
+| `needs_human_challenge` | 502 | **要人机验证**：`418 ERR_CHALLENGE`，body 带 `cd.p`（九个 tile 的 sha1，3×3「选出含鸭子的方块」）。这是**按「出口 IP + UA」**的一次性验证 | 在同一个网络的桌面 Chrome 里打开 `https://duck.ai/chat`，关掉 Continue 卡片、解一次方块，然后立刻重试。**不是限流**，重试循环没有意义 |
+| `sign_in_required` | 403 | 裸 401/403 | 上游某个功能要账号。响应带 `X-Magpie-Sign-In: kept`，不要摘账号 |
 | `upstream_unavailable` | 503 | 上游 5xx、`ERR_SERVICE_UNAVAILABLE` / `ERR_SERVICE_OFFLINE` / `ERR_EMPTY_RESPONSE` / `ERR_RESPONSE_PARSING`、连不上、DNS/代理失败 | 可重试，退避或换号 |
 | `upstream_timeout` | 504 | 整轮超过 180 秒，或握手超时 | 可重试 |
 | `upstream_error` | 502 | 无法归类的结果；`409 continuation-restart-required`；图像轮次没回任何图像帧；`ERR_IMAGE_PROCESSING` | 502 **不会**被宿主自动重试 |
@@ -63,7 +64,9 @@ data: {"error":{"message":"…","type":"upstream_error","code":"upstream_unavail
 
 错误帧之后**不发** `finish_reason`：这一轮没有正常结束。
 
-## 两处容易写错
+## 三处容易写错
 
 1. **未知端点用 501，不用 404。** 404 会被宿主当成「模型不存在」。
 2. **超时/连不上落 503/504，不落 502。** 502 在宿主语义里不可重试。
+3. **地区限制不带 `X-Magpie-Sign-In`。** 403 只有「上游要账号」才带 `kept`；
+   `upstream_country_not_supported` 是地区问题，带了标记会让宿主以为登录坏了。

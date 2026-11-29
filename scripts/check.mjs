@@ -334,6 +334,7 @@ const CORE_CODES = [
   "modelNotFound",
   "rateLimited",
   "clientRejected",
+  "countryNotSupported",
   "needsHumanChallenge",
   "signInRequired",
   "upstreamUnavailable",

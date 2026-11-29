@@ -281,7 +281,7 @@ test("an upstream 429 answers 429 and an upstream 5xx answers 503", async () => 
   }
 })
 
-test("a blocked country answers 403 with X-Magpie-Sign-In: kept", async () => {
+test("a blocked country answers 403 without the sign-in marker", async () => {
   const { upstream, loader } = await chatUpstream((request, response) => {
     response.writeHead(403, { "content-type": "application/json" })
     response.end(JSON.stringify({ action: "error", status: 403, type: "ERR_COUNTRY_NOT_SUPPORTED" }))
@@ -289,8 +289,8 @@ test("a blocked country answers 403 with X-Magpie-Sign-In: kept", async () => {
   try {
     const response = await chatCall(loader, { model: "gpt-6-luna", messages: [{ role: "user", content: "hi" }] })
     assert.equal(response.status, 403)
-    assert.equal(response.headers.get("x-magpie-sign-in"), "kept")
-    assert.equal((await response.json()).error.code, CODES.signInRequired)
+    assert.equal(response.headers.get("x-magpie-sign-in"), null, "a region lock must not keep the account")
+    assert.equal((await response.json()).error.code, CODES.countryNotSupported)
   } finally {
     await upstream.close()
   }
@@ -327,29 +327,55 @@ test("the usage card carries one window with a finite used value", async () => {
   }
 })
 
-test("reasoning is off by default for every chat model", async () => {
-  const seen = []
+const EFFORT_RANK = { none: 0, low: 1, medium: 2, high: 3 }
+
+function quickTierOf(efforts) {
+  if (efforts.length === 0) return ""
+  return efforts.includes("none") ? "none" : efforts[0]
+}
+
+function reasoningTierOf(efforts) {
+  const quick = quickTierOf(efforts)
+  const choices = efforts.filter((effort) => effort !== "none")
+  if (choices.length === 0) return quick
+  return choices.reduce((best, effort) => (EFFORT_RANK[effort] > EFFORT_RANK[best] ? effort : best), choices[0])
+}
+
+test("by default each model asks for its quickest granted tier, and omits the field when nothing is granted", async () => {
+  const bodies = new Map()
   const { upstream, loader } = await chatUpstream((request, response, body) => {
-    seen.push(JSON.parse(body).reasoningEffort)
+    const parsed = JSON.parse(body)
+    bodies.set(parsed.model, parsed)
     streamFrames(response, [assistant({ message: "ok" }), "[DONE]"])
   })
   try {
-    for (const id of allChatModelIds()) {
-      await collectSSE(await chatCall(loader, { model: id, messages: [{ role: "user", content: "hi" }] }))
+    for (const model of MODELS) {
+      await collectSSE(await chatCall(loader, { model: model.id, messages: [{ role: "user", content: "hi" }] }))
+      const body = bodies.get(model.id)
+      assert.ok(body, `${model.id}: one upstream chat call expected`)
+      const expected = quickTierOf(model.efforts)
+      if (expected) {
+        assert.equal(body.reasoningEffort, expected, `${model.id}: quick tier for ${JSON.stringify(model.efforts)}`)
+        assert.ok(model.efforts.includes(body.reasoningEffort), `${model.id}: never ask for an ungranted tier`)
+      } else {
+        assert.equal(
+          "reasoningEffort" in body,
+          false,
+          `${model.id}: nothing is granted, so the request must carry no reasoningEffort`,
+        )
+      }
     }
-    assert.equal(seen.length, allChatModelIds().length)
-    assert.deepEqual(new Set(seen), new Set(["none"]))
   } finally {
     await upstream.close()
   }
 })
 
-test("with the reasoning option on, each model asks for its granted tier and never another", async () => {
-  const seen = new Map()
+test("with the reasoning option on, each model asks for its highest non-none granted tier", async () => {
+  const bodies = new Map()
   const { upstream, loader } = await chatUpstream(
     (request, response, body) => {
       const parsed = JSON.parse(body)
-      seen.set(parsed.model, parsed.reasoningEffort)
+      bodies.set(parsed.model, parsed)
       streamFrames(response, [assistant({ message: "ok" }), "[DONE]"])
     },
     { input: REASONING_INPUT },
@@ -357,10 +383,15 @@ test("with the reasoning option on, each model asks for its granted tier and nev
   try {
     for (const model of MODELS) {
       await collectSSE(await chatCall(loader, { model: model.id, messages: [{ role: "user", content: "hi" }] }))
-      const granted = model.efforts.filter((effort) => effort !== "none")
-      const expected = granted.length > 0 ? "low" : "none"
-      assert.equal(seen.get(model.id), expected, `${model.id}: granted ${JSON.stringify(model.efforts)}`)
-      assert.ok(!["medium", "high"].includes(seen.get(model.id)), `${model.id}: no ungranted tier`)
+      const body = bodies.get(model.id)
+      assert.ok(body, `${model.id}: one upstream chat call expected`)
+      const expected = reasoningTierOf(model.efforts)
+      if (expected) {
+        assert.equal(body.reasoningEffort, expected, `${model.id}: granted ${JSON.stringify(model.efforts)}`)
+        assert.ok(model.efforts.includes(body.reasoningEffort), `${model.id}: never ask for an ungranted tier`)
+      } else {
+        assert.equal("reasoningEffort" in body, false, `${model.id}: nothing is granted, omit the field`)
+      }
     }
   } finally {
     await upstream.close()

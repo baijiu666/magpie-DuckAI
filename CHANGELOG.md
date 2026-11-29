@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 0.1.2 — 2026-11-30
+
+- 地区限制独立成码：`ERR_COUNTRY_NOT_SUPPORTED` → 403 `upstream_country_not_supported`，不再归一成
+  `sign_in_required`，响应也不带 `X-Magpie-Sign-In: kept`（地区问题不是登录问题）。
+- 推理档按模型授予的档位取：默认取该模型的快速档（有 `none` 就 `none`，否则第一个授予档）；
+  开推理后取最高的非 `none` 档；一个档都没授予（如 `mistral-small-2603`）时请求里**不带** `reasoningEffort` 字段。
+
 ## 0.1.1 — 2026-11-30
 
 - config 钩子不再依赖网络：静态模型表立即返回，目录刷新移到 `auth.models()` 等容许延迟的路径，3 秒超时 + 3.5 秒硬截止，失败静默回退。

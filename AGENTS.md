@@ -145,7 +145,7 @@ magpie plugin login duckai 1
 
 ```bash
 node --test              # 136 个测试，本地假上游（node:http 监听 127.0.0.1:0），零网络
-node scripts/check.mjs   # 149 个形状检查点，退出码非 0 = 不合规
+node scripts/check.mjs   # 151 个形状检查点，退出码非 0 = 不合规
 ```
 
 - 测试按模块分文件：`tests/challenge.test.mjs`（握手与挑战）、`models`、`history`、`relay`、
@@ -160,6 +160,10 @@ node scripts/check.mjs   # 149 个形状检查点，退出码非 0 = 不合规
   错误词表（也要对得上 `ERROR-CODES.md`）、usage 形状、无注释、无密钥/占位符、CHANGELOG 标题。
   它用离线 `fetch` 桩，跑它不会联网。注释检测器在 `scripts/comments.mjs`，由
   `tests/check.test.mjs` 单独覆盖（含 `accept: "*/*"` 与正则字面量的反例）。
+- 推理档（`reasoningEffort`）按**该模型授予的档位**取（`index.mjs` 的 `reasoningEffortFor`）：
+  默认走快速档（授予里有 `none` 就是 `none`，否则第一个授予档）；开了推理取最高的非 `none` 档；
+  一个档都没授予的模型（如 `mistral-small-2603`）请求里**不带**这个字段 ——
+  `tinfoil/gpt-oss-120b` 曾因为被发了 `none` 而回 `400 ERR_BAD_REQUEST`。
 
 ## 八、挑战必须一直鲁棒
 
@@ -190,8 +194,8 @@ node scripts/check.mjs   # 149 个形状检查点，退出码非 0 = 不合规
 
 1. `README.md` 面向用户，约 30 行：一句话说明、功能列表、一条安装命令、一句话用法、自检、License。
    不要写端点、字段、内部实现。
-2. `ERROR-CODES.md` 是**唯一的错误口径**：十一个码、上游触发、用户建议都要有；新增码先改它。
-   `scripts/check.mjs` 会把 `CODES` 的每个值对着这个文件查一遍。
+2. `ERROR-CODES.md` 是**唯一的错误口径**：十二个码、上游触发、用户建议都要有；新增码先改它。
+   `scripts/check.mjs` 会把 `CODES` 的每个值对着这个文件查一遍，数字从 `CODES` 派生，不要写死。
 3. `CHANGELOG.md` 标题必须是 `## <version> — <date>`，且与 `package.json` 的 version 同名。
 4. 注释：**代码里不写注释**（`index.mjs` 与 `src/` 都在查）。`scripts/check.mjs` 的检测器会跳过
    字符串与正则字面量（`accept: "*/*"` 这类不会误报），所以别靠「藏进字符串」绕过去。
