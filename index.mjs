@@ -7,6 +7,7 @@ import {
   CHAT_TIMEOUT_MS,
   CLIENT_REJECTED_FLOOR_MS,
   ICON,
+  IMAGE_MODEL_ID,
   MINIMUM_GAP_MS,
   PROVIDER,
   PROVIDER_NAME,
@@ -19,17 +20,20 @@ import {
 import { CODES, asApiError, classifyUpstream, errorResponse } from "./src/errors.mjs"
 import {
   adoptLiveCatalogue,
+  allChatModelIds,
   allModelIds,
   catalogueIsStale,
   grantedEfforts,
+  isImageOnly,
   modelSupportsImage,
   providerModelTable,
   resolveModel,
   staticModelTable,
 } from "./src/models.mjs"
 import { buildHistory } from "./src/history.mjs"
+import { imageHistoryOf, imageResponseBody, imageTurnOptions, readImageRequest } from "./src/images.mjs"
 import { listCatalogue, openChatStream } from "./src/upstream.mjs"
-import { collectFrames, completionOf, sseResponse, streamFramesToOpenAI, textChunks } from "./src/relay.mjs"
+import { collectFrames, collectImage, completionOf, sseResponse, streamFramesToOpenAI, textChunks } from "./src/relay.mjs"
 import { buildUsageFor } from "./src/usage.mjs"
 import { createThrottle } from "./src/throttle.mjs"
 
@@ -144,6 +148,14 @@ async function relayChat({
     )
   }
 
+  if (isImageOnly(model)) {
+    return errorResponse(
+      400,
+      CODES.invalidRequest,
+      `模型 ${String(rawModel ?? model.id)} 只做图像生成，聊天接口没有图像出口。请发 POST /v1/images/generations（body 例：{"model":"${IMAGE_MODEL_ID}","prompt":"画一只鸭子","n":1}）。聊天可用模型：${allChatModelIds().join("、")}`,
+    )
+  }
+
   const { history, characters } = buildHistory(body?.messages)
   if (history.length === 0) {
     return errorResponse(400, CODES.invalidRequest, "请求里没有任何可发送的内容（messages 全为空）")
@@ -233,8 +245,90 @@ async function relayChat({
   }
 }
 
-export const DuckAiPlugin = async (input = {}, options = {}) => {
-  const optionOn = (key) => input?.magpie?.option?.(PROVIDER, key) === true
+async function relayImage({
+  body,
+  signal,
+  fetchImpl,
+  statusBase,
+  chatBase,
+  siteBase,
+  feVersion,
+  discoverFeVersion,
+  sessionId,
+}) {
+  let request
+  try {
+    request = readImageRequest(body)
+  } catch (error) {
+    const mapped = asApiError(error)
+    return errorResponse(mapped.status || 400, mapped.code || CODES.invalidRequest, mapped.message)
+  }
+
+  const turn = imageTurnOptions()
+  let upstreamResponse
+  try {
+    await sharedRequestGate()
+    upstreamResponse = await openChatStream({
+      history: imageHistoryOf(request.prompt),
+      model: turn.model,
+      image: true,
+      reasoningEffort: turn.reasoningEffort,
+      signal,
+      fetchImpl,
+      statusBase,
+      chatBase,
+      siteBase,
+      feVersion,
+      discoverFeVersion,
+      startedAt: sessionStartedAt(sessionId),
+    })
+  } catch (error) {
+    const mapped = asApiError(error)
+    if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
+    return errorResponse(mapped.status || 503, mapped.code || CODES.upstreamUnavailable, mapped.message)
+  }
+
+  if (!upstreamResponse.ok) {
+    const upstreamText = await upstreamResponse.text().catch(() => "")
+    const mapped = classifyUpstream(upstreamResponse.status, upstreamText, { model: request.model })
+    if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
+    return errorResponse(
+      mapped.status,
+      mapped.code,
+      mapped.message,
+      mapped.keepSignIn ? { "x-magpie-sign-in": "kept" } : {},
+    )
+  }
+
+  sharedRequestGate.recover()
+
+  try {
+    const collected = await collectImage(textChunks(upstreamResponse.body?.getReader?.() ?? null))
+    if (collected.images.length === 0) {
+      const detail = collected.failure || collected.text
+      return errorResponse(
+        502,
+        CODES.upstreamError,
+        `上游这一轮没有返回图像帧${detail ? `：${String(detail).slice(0, 300)}` : ""}。这个通道的生图开关是请求体 metadata.toolChoice.GenerateImage，若上游没启用该工具，只能如实报错。`,
+      )
+    }
+    const payload = imageResponseBody({
+      created: Math.floor(Date.now() / 1000),
+      images: collected.images,
+      prompt: request.prompt,
+    })
+    return new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { "content-type": "application/json; charset=utf-8" },
+    })
+  } catch (error) {
+    const mapped = asApiError(error)
+    if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
+    return errorResponse(mapped.status || 502, mapped.code || CODES.upstreamError, mapped.message)
+  }
+}
+
+export const DuckAiPlugin = async (input = {}, options = {}) => {  const optionOn = (key) => input?.magpie?.option?.(PROVIDER, key) === true
   const fetchImpl = typeof options?.fetch === "function" ? options.fetch : fetch
   const statusBase = String(options?.apiBase || API_BASE).replace(/\/+$/, "")
   const chatBase = String(options?.chatBase || CHAT_BASE).replace(/\/+$/, "")
@@ -360,11 +454,13 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
 
             if (method === "GET" && /\/models\/?$/.test(pathname)) return modelsResponse()
 
-            if (!(method === "POST" && /\/chat\/completions\/?$/.test(pathname))) {
+            const isChatRequest = method === "POST" && /\/chat\/completions\/?$/.test(pathname)
+            const isImageRequest = method === "POST" && /\/images\/generations\/?$/.test(pathname)
+            if (!isChatRequest && !isImageRequest) {
               return errorResponse(
                 501,
                 CODES.notImplemented,
-                `该端点没有实现：${method} ${requestUrl}。本插件只提供 /chat/completions 与 /models。`,
+                `该端点没有实现：${method} ${requestUrl}。本插件只提供 /chat/completions、/images/generations 与 /models。`,
               )
             }
 
@@ -382,7 +478,7 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
             const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0]
 
             try {
-              return await relayChat({
+              const passthrough = {
                 body,
                 signal,
                 fetchImpl,
@@ -392,8 +488,8 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
                 feVersion,
                 discoverFeVersion,
                 sessionId: sessionIdOf(requestInput, init),
-                optionOn,
-              })
+              }
+              return isImageRequest ? await relayImage(passthrough) : await relayChat({ ...passthrough, optionOn })
             } catch (error) {
               const mapped = asApiError(error)
               return errorResponse(mapped.status || 502, mapped.code || CODES.internalError, mapped.message)

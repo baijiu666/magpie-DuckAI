@@ -3,6 +3,8 @@ import {
   CATALOGUE_STALE_MS,
   CONTEXT_TOKENS,
   FILE_UPLOAD_IMPLEMENTED,
+  IMAGE_MODEL_ID,
+  IMAGE_MODEL_NAME,
   IMAGE_UPLOAD_IMPLEMENTED,
   MODELS,
   OUTPUT_TOKENS,
@@ -10,6 +12,16 @@ import {
 } from "./context.mjs"
 
 export const KNOWN_IDS = Object.freeze(MODELS.map((definition) => definition.id))
+
+export const IMAGE_DEFINITION = Object.freeze({
+  id: IMAGE_MODEL_ID,
+  name: IMAGE_MODEL_NAME,
+  provider: "duck",
+  imageUpload: false,
+  files: false,
+  efforts: Object.freeze([]),
+  imageOnly: true,
+})
 
 const FALLBACK_BY_ID = new Map(MODELS.map((definition) => [definition.id, definition]))
 
@@ -65,11 +77,24 @@ export function catalogueIsStale({ now = Date.now() } = {}) {
 }
 
 export function currentDefinitions() {
+  const chatDefinitions = liveDefinitions.length > 0 ? liveDefinitions : MODELS
+  return [...chatDefinitions, IMAGE_DEFINITION]
+}
+
+export function chatDefinitions() {
   return liveDefinitions.length > 0 ? liveDefinitions : MODELS
 }
 
 export function allModelIds() {
   return currentDefinitions().map((definition) => definition.id)
+}
+
+export function allChatModelIds() {
+  return chatDefinitions().map((definition) => definition.id)
+}
+
+export function isImageOnly(definition) {
+  return definition?.imageOnly === true
 }
 
 export function normaliseModelId(rawModel) {
@@ -82,6 +107,7 @@ export function normaliseModelId(rawModel) {
 export function resolveModel(rawModel) {
   const id = normaliseModelId(rawModel)
   if (!id) return null
+  if (id === IMAGE_DEFINITION.id) return IMAGE_DEFINITION
   const fallback = FALLBACK_BY_ID.get(id)
   if (fallback) return fallback
   const live = liveDefinitions.find((definition) => definition.id === id)
@@ -105,6 +131,30 @@ export function grantedEfforts(definition) {
 }
 
 export function modelEntry(definition) {
+  if (isImageOnly(definition)) {
+    return {
+      id: definition.id,
+      name: modelName(definition),
+      api: { id: definition.id, url: BASE, npm: SDK },
+      status: "active",
+      free: true,
+      limit: { context: CONTEXT_TOKENS, output: OUTPUT_TOKENS },
+      modalities: { input: ["text"], output: ["image"] },
+      attachment: false,
+      toolcall: false,
+      tool_call: false,
+      reasoning: false,
+      capabilities: {
+        temperature: false,
+        reasoning: false,
+        toolcall: false,
+        attachment: false,
+        input: { text: true, image: false, audio: false, video: false, pdf: false },
+        output: { text: false, image: true },
+      },
+      cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+    }
+  }
   const imageReceivable = modelSupportsImage(definition)
   const reasoningGranted = grantedEfforts(definition).some((effort) => effort !== "none")
   const input = { text: true, image: imageReceivable, audio: false, video: false, pdf: false }

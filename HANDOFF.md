@@ -78,6 +78,21 @@
    `x-fe-version` 是当天的正确值，因此 `8e04` 也不是版本过期；Node 复现不出浏览器的 TLS/JA3/
    HTTP2/`sec-*` 指纹。插件能做的是如实报错 + 长冷却。
 
+## 四、图像生成（task-11）
+
+1. 新文件 `src/images.mjs`：`readImageRequest`（校验 prompt / n / size / response_format）、
+   `imageHistoryOf`、`imageTurnOptions`、`imageResponseBody`。
+2. `src/relay.mjs`：`readImageFrame` + `collectImage`。两种帧形状都认
+   （`generated-image`/`partial-image` 的 `result`，以及 `ui-component generate-image` 的 `data.b64Image`）。
+   partial 按 id 覆盖，final 赢；`data.status === "error"` 或 `data.error` 转成插件错误。
+3. `src/upstream.mjs`：`buildChatBody({ image: true })` 打开 `canUseTools`、
+   `canDelegateImageGeneration` 与 `metadata.toolChoice.GenerateImage`；`openChatStream` 透传 `image`。
+4. `index.mjs`：`POST /v1/images/generations` 走 `relayImage`（复用同一闸门 / 挑战 / JSA / 冷却），
+   `/v1/images/edits` 落到通用 501；聊天接口对图像模型回 400 指路。
+5. 入口 id 用 `gpt-image-2-5`（全名 `duckai/gpt-image-2-5`），与其它条目一样不带前缀。
+6. 图像条目的上游对话模型固定为 `gpt-6-luna`（`IMAGE_TURN_MODEL`）：bundle 里开生图时模型选择器
+   被禁用，新对话用默认模型。这是本实现里唯一需要按上游默认值落定的点。
+
 ## 五、task-4 必须覆盖
 
 1. `node --test`：假上游（`node:http` 监听 127.0.0.1:0）覆盖 status / models / chat 三条路由，

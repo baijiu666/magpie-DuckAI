@@ -805,19 +805,21 @@ export async function resolveFeVersion({
   return discoveredFeVersion
 }
 
-export function buildChatBody({ history, model, reasoningEffort = "none" }) {
-  return {
+export function buildChatBody({ history, model, reasoningEffort = "none", image = false }) {
+  const body = {
     model: String(model ?? ""),
     messages: Array.isArray(history) ? history : [],
-    canUseTools: false,
+    canUseTools: image === true,
     reasoningEffort: String(reasoningEffort || "none"),
     canUseApproxLocation: null,
-    canDelegateImageGeneration: null,
+    canDelegateImageGeneration: image === true ? true : null,
     canUseWebSearch: false,
     canUploadFiles: false,
     replySuggestionsVersion: 1,
     canShowGreeting: false,
   }
+  if (image === true) body.metadata = { toolChoice: { GenerateImage: true } }
+  return body
 }
 
 export function buildChatHeaders({
@@ -920,6 +922,7 @@ export async function openChatStream({
   history,
   model,
   reasoningEffort = "none",
+  image = false,
   signal,
   fetchImpl = fetch,
   statusBase = API_BASE,
@@ -931,7 +934,7 @@ export async function openChatStream({
   startedAt = Date.now(),
   challengeHeader,
 } = {}) {
-  const body = buildChatBody({ history, model, reasoningEffort })
+  const body = buildChatBody({ history, model, reasoningEffort, image })
   const signals = buildFeSignals({ startedAt })
   const responseId = randomUUID()
   const effectiveFeVersion =

@@ -29,6 +29,8 @@
     "duck.ai",
     "duckduckgo",
     "anonymous",
+    "image-generation",
+    "text-to-image",
     "free"
   ],
   "license": "MIT",

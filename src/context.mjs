@@ -57,6 +57,12 @@ export const FILE_UPLOAD_IMPLEMENTED = false
 
 export const SESSION_HEADER = "x-duckai-session"
 
+export const IMAGE_MODEL_ID = "gpt-image-2-5"
+
+export const IMAGE_MODEL_NAME = "GPT Image 2.5"
+
+export const IMAGE_TURN_MODEL = "gpt-6-luna"
+
 export const CHALLENGE_HEADER = "x-vqd-hash-1"
 
 export const MODELS = Object.freeze([

@@ -126,6 +126,10 @@ const RATE_LIMIT_TYPES = new Set([
 
 const REFUSAL_TYPES = new Set(["ERR_REFUSAL", "ERR_MODERATION_FLAG", "ERR_MODERATION_UNAVAILABLE"])
 
+const IMAGE_FAILURE_TYPES = new Set(["ERR_IMAGE_PROCESSING"])
+
+const IMAGE_LIMIT_TYPES = new Set(["ERR_IMAGE_GENERATION_LIMIT"])
+
 const BROKEN_UPSTREAM_TYPES = new Set([
   "ERR_UNKNOWN",
   "ERR_UPSTREAM",
@@ -170,6 +174,23 @@ export function classifyUpstream(status, text, { model = "" } = {}) {
       code: CODES.clientRejected,
       retryHint: "client-rejected",
       message: `Duck.ai 拒绝了这次请求：${reason}（ERR_BN_LIMIT，overrideCode=${overrideCode || "unknown"}）${modelNote}。这不是额度问题，也不是你的网络问题；插件已进入长冷却，请不要连续重试。要真正跑通，需要一个能被上游认可的客户端指纹（浏览器直连 duck.ai 可用）。`,
+    }
+  }
+
+  if (IMAGE_LIMIT_TYPES.has(upstreamType)) {
+    return {
+      status: 429,
+      code: CODES.rateLimited,
+      retryHint: "rate-limited",
+      message: `上游图像生成额度受限：${detail}${modelNote}。稍后再试。`,
+    }
+  }
+
+  if (IMAGE_FAILURE_TYPES.has(upstreamType)) {
+    return {
+      status: 502,
+      code: CODES.upstreamError,
+      message: `上游图像处理失败：${detail}${modelNote}`,
     }
   }
 
@@ -293,4 +314,19 @@ export function errorFromFrame(frameBody) {
     keepSignIn: mapped.keepSignIn === true,
     retryHint: mapped.retryHint,
   })
+}
+
+export function imageFailureError(detail) {
+  const text = String(detail ?? "").trim() || "上游没有给出原因"
+  if (/image_generation_limit|err_image_generation_limit/i.test(text)) {
+    return new ApiError(`上游图像生成额度受限：${text}。稍后再试。`, {
+      status: 429,
+      code: CODES.rateLimited,
+      retryHint: "rate-limited",
+    })
+  }
+  if (/err_image_processing/i.test(text)) {
+    return new ApiError(`上游图像处理失败：${text}`, { status: 502, code: CODES.upstreamError })
+  }
+  return new ApiError(`这一轮没有生成图像：${text}`, { status: 502, code: CODES.upstreamError })
 }

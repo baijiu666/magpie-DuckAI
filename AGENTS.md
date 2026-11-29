@@ -46,6 +46,38 @@ messages[] 数组      SSE 期望                    POST /duckchat/v1/chat（x-
 5. 本机代理出口被拦（`ERR_BN_LIMIT`）。同机浏览器直连 duck.ai 可用，所以这是**客户端指纹**问题，
    不是 IP 问题，也不是 `x-fe-version` 过期（实测现取的值与常量一致）。
 
+## 二之二、图像生成（2026-11-30 从 bundle 取证）
+
+没有独立的图像端点，也没有上游图像模型 id。生图就是**同一次对话请求**：
+
+```
+POST https://duck.ai/duckchat/v1/chat
+body: { model: "gpt-6-luna", messages:[{role:"user",content:[{type:"text",text:"画…"}]}],
+        canUseTools: true, canDelegateImageGeneration: true,
+        metadata: { toolChoice: { GenerateImage: true } } }   ← 唯一开关
+```
+
+1. 只有 `metadata.toolChoice.GenerateImage` 是开关。`toolChoice.ImageGeneration` 是遗留键，
+   bundle 里只被写成 `undefined`，从不被读。
+2. 头不用改：没有 `x-duckai-delegate-image-generation` 这种头；
+   `x-duckai-consent-purposes` 是静态字面量，与是否生图无关。
+3. 结果帧三种形状，插件全收：
+   - `{action:"success", role:"generated-image", id, result(base64), width, height, format}`
+   - `{action:"success", role:"partial-image", ...同上}` —— 按 id 覆盖，最后一张赢
+   - `{action:"success", role:"ui-component", name:"generate-image",
+      data:{status:"partial"|"success"|"error", b64Image, format:"jpeg"|"png"|"webp", width, height, error?, imageTitle?}}`
+4. 错误：`ERR_IMAGE_GENERATION_LIMIT` → 429（沿用 `rate_limited`）；`ERR_IMAGE_PROCESSING` → 502。
+   ui-component 里的逐图码是 snake_case `image_generation_limit`。**没有** `ERR_IMAGE_GENERATION`。
+5. 上游不能选尺寸/比例/张数：一次一张，尺寸只在结果里回。所以 `n>1`、非 `1024x1024`/`auto`
+   的 `size`、`response_format:"url"` 一律 **400**，不静默忽略。
+6. 模型 id 是**我们自己的**：`duckai/gpt-image-2-5`（条目 id `gpt-image-2-5`）。
+   "GPT Image 2.5" 只是服务端下发的显示名（`imageModelDisplayName`），客户端从不发送它。
+   magpie 的 `DrawsID` 判据是**模型 id 含 `image`**（HOOKS.md 十一之三），所以这个 id 能命中，
+   请求会落到 `/v1/images/generations`。
+7. 聊天接口对图像模型必须回 **400** 并指路 `/v1/images/generations` —— chat 没有图像出口。
+8. 图像条目同时在两张表里（`config.models` 与 `provider.models` 必须同 id 集），
+   `modalities.output = ["image"]`、`capabilities.output.text = false` 表示它只出图。
+
 ## 三、会静默出错的坑
 
 | # | 症状 | 判据 |

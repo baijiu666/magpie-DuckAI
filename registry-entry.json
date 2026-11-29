@@ -5,7 +5,7 @@
     "duckai"
   ],
   "summary": {
-    "en": "magpie-DuckAI: plugs duck.ai's anonymous chat channel into magpie — 6 free models with no account and no API key.",
-    "zh": "magpie-DuckAI：把 duck.ai 的匿名对话通道接进 magpie —— 6 个免登录模型，免账号、免 API key。"
+    "en": "magpie-DuckAI: plugs duck.ai's anonymous chat channel into magpie — 6 free chat models plus a text-to-image model (duckai/gpt-image-2-5), no account and no API key.",
+    "zh": "magpie-DuckAI：把 duck.ai 的匿名对话通道接进 magpie —— 6 个免登录对话模型，外加一个文生图模型（duckai/gpt-image-2-5），免账号、免 API key。"
   }
 }

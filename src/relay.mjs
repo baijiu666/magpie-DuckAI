@@ -1,4 +1,4 @@
-import { errorFrame, errorFromFrame } from "./errors.mjs"
+import { errorFrame, errorFromFrame, imageFailureError } from "./errors.mjs"
 
 const encoder = new TextEncoder()
 
@@ -255,6 +255,73 @@ export async function collectFrames(source) {
   }
   const content = collected.join("")
   return { content: content || EMPTY_ANSWER_NOTE, terminal }
+}
+
+export function readImageFrame(rawFrame) {
+  const body = parseJsonObject(rawFrame)
+  if (!body) return null
+  const role = typeof body.role === "string" ? body.role : ""
+  if ((role === "generated-image" || role === "partial-image") && typeof body.result === "string" && body.result) {
+    return {
+      kind: role === "partial-image" ? "partial" : "final",
+      id: String(body.id ?? body.toolCallId ?? ""),
+      base64: body.result,
+      format: String(body.format ?? "png"),
+      width: Number(body.width) || 0,
+      height: Number(body.height) || 0,
+      title: "",
+      error: "",
+    }
+  }
+  if (role === "ui-component" && body.name === "generate-image") {
+    const data = body.data && typeof body.data === "object" ? body.data : {}
+    const id = String(body.id ?? data.id ?? body.toolCallId ?? "")
+    const failure = data.error ?? (String(data.status ?? "") === "error" ? "generate-image 回 error" : "")
+    if (failure) {
+      return { kind: "error", id, base64: "", format: "", width: 0, height: 0, title: "", error: String(failure) }
+    }
+    const base64 = typeof data.b64Image === "string" ? data.b64Image : ""
+    if (!base64) return null
+    return {
+      kind: String(data.status ?? "") === "success" ? "final" : "partial",
+      id,
+      base64,
+      format: String(data.format ?? "png"),
+      width: Number(data.width) || 0,
+      height: Number(data.height) || 0,
+      title: String(data.imageTitle ?? ""),
+      error: "",
+    }
+  }
+  return null
+}
+
+export async function collectImage(source) {
+  const byId = new Map()
+  const order = []
+  let failure = ""
+  let text = ""
+  for await (const frame of frameTexts(source)) {
+    const image = readImageFrame(frame)
+    if (image) {
+      if (image.kind === "error") {
+        failure = failure || image.error
+        continue
+      }
+      const key = image.id || "__single__"
+      if (!byId.has(key)) order.push(key)
+      const previous = byId.get(key)
+      if (!previous || previous.kind !== "final") byId.set(key, image)
+      continue
+    }
+    const read = readFrame(frame)
+    if (read.kind === "error") throw errorFromFrame(read.payload)
+    if (read.kind === "text") text += read.text
+    if (read.terminal) break
+  }
+  if (failure && byId.size === 0) throw imageFailureError(failure)
+  const images = order.map((key) => byId.get(key)).filter(Boolean)
+  return { images, text: text.trim(), failure }
 }
 
 export function completionOf({ id, model, created, content, promptChars }) {
