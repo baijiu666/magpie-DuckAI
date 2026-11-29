@@ -144,8 +144,8 @@ magpie plugin login duckai 1
 ## 七、测试与自查（task-4）
 
 ```bash
-node --test              # 136 个测试，本地假上游（node:http 监听 127.0.0.1:0），零网络
-node scripts/check.mjs   # 150 个形状检查点，退出码非 0 = 不合规
+node --test              # 135 个测试，本地假上游（node:http 监听 127.0.0.1:0），零网络
+node scripts/check.mjs   # 149 个形状检查点，退出码非 0 = 不合规
 ```
 
 - 测试按模块分文件：`tests/challenge.test.mjs`（握手与挑战）、`models`、`history`、`relay`、
@@ -160,10 +160,11 @@ node scripts/check.mjs   # 150 个形状检查点，退出码非 0 = 不合规
   错误词表（也要对得上 `ERROR-CODES.md`）、usage 形状、无注释、无密钥/占位符、CHANGELOG 标题。
   它用离线 `fetch` 桩，跑它不会联网。注释检测器在 `scripts/comments.mjs`，由
   `tests/check.test.mjs` 单独覆盖（含 `accept: "*/*"` 与正则字面量的反例）。
-- 推理档（`reasoningEffort`）按**该模型授予的档位**取（`index.mjs` 的 `reasoningEffortFor`）：
-  默认走快速档（授予里有 `none` 就是 `none`，否则第一个授予档）；开了推理取最高的非 `none` 档；
+- 推理档（`reasoningEffort`）固定按**该模型授予的档位**取（`index.mjs` 的 `reasoningEffortFor`）：
+  授予里有 `none` 就发 `none`，否则发第一个授予档（如 `tinfoil/gpt-oss-120b` 的 `low`）；
   一个档都没授予的模型（如 `mistral-small-2603`）请求里**不带**这个字段 ——
   `tinfoil/gpt-oss-120b` 曾因为被发了 `none` 而回 `400 ERR_BAD_REQUEST`。
+  插件不再声明 `auth.options`（0.1.4 起）：没有开关能升档，要改行为只能改目录授予或代码。
 
 ## 八、挑战必须一直鲁棒
 

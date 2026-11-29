@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 0.1.4 — 2026-11-30
+
+- 去掉插件选项：不再声明 `auth.options`，页面只剩账号与模型列表；推理档固定按目录授予的快速档（有 `none` 用 `none`，否则第一个授予档，空授予不发字段）。
+
 ## 0.1.3 — 2026-11-30
 
 - 插件图标换成 Duck.ai 官方 `favicon-96x96.png`（`data:image/png;base64`，11 862 字符，`package.json` 与 `src/context.mjs` 同一字符串），不再用手绘鸭子 SVG。

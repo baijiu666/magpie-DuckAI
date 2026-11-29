@@ -213,15 +213,8 @@ else warn(`auth.maxConcurrency 不是 1：${plugin.auth?.maxConcurrency}`)
 if (plugin.auth?.single === true) ok("single: true（匿名通道只该有一个身份）")
 else fail("没有 single: true，用户可以加出多张匿名卡")
 
-if (Array.isArray(plugin.auth?.options) && plugin.auth.options.length > 0) ok(`auth.options 有 ${plugin.auth.options.length} 项`)
-else fail("auth.options 为空（用户没有可调项）")
-for (const option of plugin.auth?.options ?? []) {
-  if (typeof option.key === "string" && typeof option.label === "string" && typeof option.default === "boolean") {
-    ok(`option ${option.key} 形状正确`)
-  } else {
-    fail(`option ${JSON.stringify(option)} 缺 key/label/default`)
-  }
-}
+if (plugin.auth?.options === undefined) ok("auth 没有插件选项（页面只剩账号与模型列表）")
+else fail(`auth.options 还声明了 ${plugin.auth.options?.length ?? 0} 项：0.1.4 起不再暴露插件选项`)
 
 if (Array.isArray(plugin.auth?.methods) && plugin.auth.methods.length > 0) ok("auth.methods 非空（用户能启用）")
 else fail("auth.methods 为空（用户无法启用）")

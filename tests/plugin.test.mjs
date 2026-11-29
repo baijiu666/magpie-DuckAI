@@ -2,7 +2,6 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ICON, MODELS, PROVIDER, SESSION_HEADER, STATUS_PATH, UA } from "../src/context.mjs"
 import { CODES } from "../src/errors.mjs"
-import { allChatModelIds } from "../src/models.mjs"
 import { _internal } from "../index.mjs"
 import {
   SYNTHETIC_CHALLENGE_SOURCE,
@@ -40,11 +39,6 @@ function streamFrames(response, frames, headers = {}) {
 }
 
 const assistant = (value) => ({ action: "success", role: "assistant", ...value })
-
-const REASONING_INPUT = { magpie: { option: (provider, key) => key === "reasoning_mode" } }
-const REASONING_MEDIUM_INPUT = {
-  magpie: { option: (provider, key) => key === "reasoning_mode" || key === "removed_option_from_0_1_2" },
-}
 
 test("streaming chat relays the assistant role, the deltas, finish_reason and [DONE]", async () => {
   const { upstream, loader } = await chatUpstream((request, response) => {
@@ -327,21 +321,12 @@ test("the usage card carries one window with a finite used value", async () => {
   }
 })
 
-const EFFORT_RANK = { none: 0, low: 1, medium: 2, high: 3 }
-
 function quickTierOf(efforts) {
   if (efforts.length === 0) return ""
   return efforts.includes("none") ? "none" : efforts[0]
 }
 
-function reasoningTierOf(efforts) {
-  const quick = quickTierOf(efforts)
-  const choices = efforts.filter((effort) => effort !== "none")
-  if (choices.length === 0) return quick
-  return choices.reduce((best, effort) => (EFFORT_RANK[effort] > EFFORT_RANK[best] ? effort : best), choices[0])
-}
-
-test("by default each model asks for its quickest granted tier, and omits the field when nothing is granted", async () => {
+test("each model asks for its quickest granted tier, and omits the field when nothing is granted", async () => {
   const bodies = new Map()
   const { upstream, loader } = await chatUpstream((request, response, body) => {
     const parsed = JSON.parse(body)
@@ -370,49 +355,25 @@ test("by default each model asks for its quickest granted tier, and omits the fi
   }
 })
 
-test("with the reasoning option on, each model asks for its highest non-none granted tier", async () => {
+test("no plugin option is declared, and no option-driven field reaches the request", async () => {
   const bodies = new Map()
-  const { upstream, loader } = await chatUpstream(
-    (request, response, body) => {
-      const parsed = JSON.parse(body)
-      bodies.set(parsed.model, parsed)
-      streamFrames(response, [assistant({ message: "ok" }), "[DONE]"])
-    },
-    { input: REASONING_INPUT },
-  )
+  const { upstream, plugin, loader } = await chatUpstream((request, response, body) => {
+    const parsed = JSON.parse(body)
+    bodies.set(parsed.model, parsed)
+    streamFrames(response, [assistant({ message: "ok" }), "[DONE]"])
+  })
   try {
+    assert.equal(plugin.auth.options, undefined, "the plugin exposes no option since 0.1.4")
     for (const model of MODELS) {
       await collectSSE(await chatCall(loader, { model: model.id, messages: [{ role: "user", content: "hi" }] }))
       const body = bodies.get(model.id)
       assert.ok(body, `${model.id}: one upstream chat call expected`)
-      const expected = reasoningTierOf(model.efforts)
-      if (expected) {
-        assert.equal(body.reasoningEffort, expected, `${model.id}: granted ${JSON.stringify(model.efforts)}`)
-        assert.ok(model.efforts.includes(body.reasoningEffort), `${model.id}: never ask for an ungranted tier`)
-      } else {
-        assert.equal("reasoningEffort" in body, false, `${model.id}: nothing is granted, omit the field`)
+      assert.equal("reasoning_mode" in body, false, `${model.id}: the removed option must never reach the wire`)
+      if (body.reasoningEffort !== undefined) {
+        assert.ok(model.efforts.includes(body.reasoningEffort), `${model.id}: only a granted tier may be sent`)
+        assert.ok(!["medium", "high"].includes(body.reasoningEffort), `${model.id}: no static model grants these`)
       }
     }
-  } finally {
-    await upstream.close()
-  }
-})
-
-test("an unknown option key cannot force a tier the model does not grant", async () => {
-  const seen = new Set()
-  const { upstream, loader } = await chatUpstream(
-    (request, response, body) => {
-      seen.add(JSON.parse(body).reasoningEffort)
-      streamFrames(response, [assistant({ message: "ok" }), "[DONE]"])
-    },
-    { input: REASONING_MEDIUM_INPUT },
-  )
-  try {
-    for (const id of allChatModelIds()) {
-      await collectSSE(await chatCall(loader, { model: id, messages: [{ role: "user", content: "hi" }] }))
-    }
-    assert.equal(seen.has("medium"), false, "no static model grants medium")
-    assert.equal(seen.has("high"), false)
   } finally {
     await upstream.close()
   }
@@ -504,12 +465,7 @@ test("the auth surface is one anonymous identity that enables without a browser"
     assert.equal(plugin.auth.maxConcurrency, 1)
     assert.equal(plugin.auth.icon, ICON)
     assert.equal(await plugin.auth.refresh(), undefined)
-    assert.ok(Array.isArray(plugin.auth.options) && plugin.auth.options.length > 0)
-    for (const option of plugin.auth.options) {
-      assert.equal(typeof option.key, "string")
-      assert.equal(typeof option.label, "string")
-      assert.equal(typeof option.default, "boolean")
-    }
+    assert.equal(plugin.auth.options, undefined, "no plugin option may be declared")
 
     const flow = await plugin.auth.methods[0].authorize()
     assert.equal(flow.url, "")
