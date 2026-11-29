@@ -355,25 +355,53 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
     : CLIENT_REJECTED_FLOOR_MS
   sharedRequestGate = createThrottle({ minimumGapMs, penaltyBaseMs, penaltyCapMs, clientRejectedFloorMs })
 
+  let catalogueInFlight = null
+
+  const refreshCatalogue = () => {
+    const job = (async () => {
+      try {
+        const payload = await listCatalogue({
+          fetchImpl,
+          statusBase,
+          signal: AbortSignal.timeout(CATALOGUE_TIMEOUT_MS),
+        })
+        adoptLiveCatalogue(payload)
+        return true
+      } catch {
+        return false
+      } finally {
+        catalogueInFlight = null
+      }
+    })()
+    catalogueInFlight = job
+    return job
+  }
+
+  const deadlineOf = (milliseconds) =>
+    new Promise((resolve) => {
+      setTimeout(() => resolve(false), milliseconds)
+    })
+
   const loadCatalogue = async () => {
     if (!catalogueIsStale()) return
-    try {
-      const payload = await listCatalogue({
-        fetchImpl,
-        statusBase,
-        signal: AbortSignal.timeout(CATALOGUE_TIMEOUT_MS),
-      })
-      adoptLiveCatalogue(payload)
-    } catch {
-      return
-    }
+    const job = catalogueInFlight ?? refreshCatalogue()
+    let settled = false
+    job.then(
+      () => {
+        settled = true
+      },
+      () => {
+        settled = true
+      },
+    )
+    await Promise.race([job.catch(() => false), deadlineOf(CATALOGUE_TIMEOUT_MS + 500)])
+    if (!settled) catalogueInFlight = null
   }
 
   return {
-    config: async (cfg) => {
-      await loadCatalogue()
+    config: (cfg) => {
       cfg.provider ??= {}
-      if (cfg.provider[PROVIDER]) return
+      if (cfg.provider[PROVIDER]) return cfg.provider[PROVIDER]
       cfg.provider[PROVIDER] = {
         name: PROVIDER_NAME,
         npm: SDK,
@@ -381,6 +409,8 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
         models: staticModelTable(),
         searches: false,
       }
+      void loadCatalogue()
+      return cfg.provider[PROVIDER]
     },
 
     auth: {

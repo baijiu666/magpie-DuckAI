@@ -1,6 +1,6 @@
 {
   "name": "magpie-duckai",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "magpie-DuckAI：把 duck.ai 的匿名对话通道接进 magpie —— 6 个免登录模型、免账号、免 API key。",
   "type": "module",
   "main": "./index.mjs",

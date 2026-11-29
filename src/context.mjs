@@ -38,7 +38,7 @@ export const CHAT_TIMEOUT_MS = 180_000
 
 export const HANDSHAKE_TIMEOUT_MS = 20_000
 
-export const CATALOGUE_TIMEOUT_MS = 20_000
+export const CATALOGUE_TIMEOUT_MS = 3_000
 
 export const CATALOGUE_STALE_MS = 600_000
 
