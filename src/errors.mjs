@@ -3,6 +3,7 @@ export const CODES = Object.freeze({
   modelNotFound: "model_not_found",
   rateLimited: "rate_limited",
   clientRejected: "upstream_client_rejected",
+  countryNotSupported: "upstream_country_not_supported",
   needsHumanChallenge: "needs_human_challenge",
   signInRequired: "sign_in_required",
   upstreamUnavailable: "upstream_unavailable",
@@ -53,7 +54,7 @@ export function errorResponse(status, code, message, headers = {}) {
     },
   }
   const out = { "content-type": "application/json; charset=utf-8", ...headers }
-  if ((status === 401 || status === 403) && out["x-magpie-sign-in"] === undefined) {
+  if ((status === 401 || status === 403) && code !== CODES.countryNotSupported && out["x-magpie-sign-in"] === undefined) {
     out["x-magpie-sign-in"] = "kept"
   }
   return new Response(JSON.stringify(payload), { status, headers: out })
@@ -225,9 +226,8 @@ export function classifyUpstream(status, text, { model = "", userAgent = "" } = 
   if (upstreamType === "ERR_COUNTRY_NOT_SUPPORTED") {
     return {
       status: 403,
-      code: CODES.signInRequired,
-      keepSignIn: true,
-      message: `Duck.ai 不向当前出口地区提供服务：${detail}。请换一条出口线路。`,
+      code: CODES.countryNotSupported,
+      message: `Duck.ai 不向当前出口地区提供服务（${detail}${modelNote}）：这是地区限制，不是登录问题，也不是限流。请换一条能被 duck.ai 服务的代理线路（换线路等于换出口 IP，之前打开的信任窗口也会作废，需要重新解一次人机验证）。`,
     }
   }
 

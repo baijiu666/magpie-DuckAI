@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 0.1.1 — 2026-11-30
+
+- config 钩子不再依赖网络：静态模型表立即返回，目录刷新移到 `auth.models()` 等容许延迟的路径，3 秒超时 + 3.5 秒硬截止，失败静默回退。
+- 客户端 UA 改为按本机已装 Chrome 推导，`trust.mjs` 落盘的身份优先；Chrome 升级即信任作废。
+- 传输改为纯 Node 四头配方（`content-type`、`accept`、`user-agent`、`sec-fetch-mode`），JSA 降级为可选开关；新增错误码 `needs_human_challenge`。
+- 新增图像入口 `duckai/gpt-image-2-5` → `/v1/images/generations`；`/v1/images/edits` 501，聊天面对图像模型 400。
+- 修复旋转挑战死状态、relay `terminal` 标志、声明与请求的 reasoning 不一致等问题。
+
 ## 0.1.0 — 2026-11-30
 
 首个版本。把 duck.ai 的匿名对话通道接进 magpie。
