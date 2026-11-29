@@ -111,7 +111,6 @@ function reasoningEffortFor(model, optionOn) {
   if (!optionOn("reasoning_mode")) return quickEffort
   const reasoningChoices = granted.filter((effort) => effort !== "none")
   if (reasoningChoices.length === 0) return quickEffort
-  if (optionOn("reasoning_medium") && granted.includes("medium")) return "medium"
   return highestEffortOf(reasoningChoices)
 }
 
@@ -428,16 +427,7 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {
         {
           key: "reasoning_mode",
           label: "推理模式",
-          description:
-            "开着时按目录授予的档位请求推理（免登录模型目前只有 low 档）；关着用 none，也就是快速档。目录没授予任何非 none 档的模型不受影响。",
-          default: false,
-          placement: "top",
-        },
-        {
-          key: "reasoning_medium",
-          label: "中档推理（目录授予时）",
-          description:
-            "开着时，对目录明确授予了 medium 档的模型请求 medium；没授予的模型仍按推理模式选档。当前目录里免登录模型没有授予 medium，所以这个开关多数时候不生效。",
+          description: "按目录授予的档位请求推理，默认使用快速档",
           default: false,
           placement: "top",
         },
