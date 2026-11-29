@@ -1,5 +1,5 @@
 import vm from "node:vm"
-import { createHash, randomUUID } from "node:crypto"
+import { createHash } from "node:crypto"
 import {
   API_BASE,
   CHALLENGE_ATTEMPTS,
@@ -822,28 +822,14 @@ export function buildChatBody({ history, model, reasoningEffort = "none", image 
   return body
 }
 
-export function buildChatHeaders({
-  challengeHeader,
-  userAgent = UA,
-  feVersion = FE_VERSION,
-  signals,
-  responseId,
-}) {
+export function buildChatHeaders({ challengeHeader, userAgent = UA }) {
   const headers = {
     "content-type": "application/json",
     accept: "text/event-stream",
     "user-agent": userAgent,
-    origin: SITE,
-    referer: `${SITE}/`,
-    "cache-control": "no-store",
-    "x-fe-version": feVersion,
-    "x-duckai-consent-purposes": "user-location,image-generation,web-search",
-    "x-duckai-tool-approval": "web-search",
-    "x-duckai-continuation": "resubmit-context",
-    "x-duckai-response-id": String(responseId || randomUUID()),
+    "sec-fetch-mode": "cors",
   }
   if (challengeHeader) headers[CHALLENGE_HEADER] = challengeHeader
-  if (signals) headers["x-fe-signals"] = signals
   return headers
 }
 
@@ -870,21 +856,11 @@ export function networkError(error) {
   })
 }
 
-async function postChat({
-  fetchImpl,
-  chatBase,
-  userAgent,
-  feVersion,
-  challengeHeader,
-  body,
-  signals,
-  responseId,
-  signal,
-}) {
+async function postChat({ fetchImpl, chatBase, userAgent, challengeHeader, body, signal }) {
   try {
     return await fetchImpl(`${chatBase}${CHAT_PATH}`, {
       method: "POST",
-      headers: buildChatHeaders({ challengeHeader, userAgent, feVersion, signals, responseId }),
+      headers: buildChatHeaders({ challengeHeader, userAgent }),
       body: JSON.stringify(body),
       signal,
     })
@@ -927,49 +903,25 @@ export async function openChatStream({
   fetchImpl = fetch,
   statusBase = API_BASE,
   chatBase = CHAT_BASE,
-  siteBase = SITE,
   userAgent = UA,
-  feVersion = "",
-  discoverFeVersion = false,
+  jsa = false,
   startedAt = Date.now(),
   challengeHeader,
 } = {}) {
   const body = buildChatBody({ history, model, reasoningEffort, image })
-  const signals = buildFeSignals({ startedAt })
-  const responseId = randomUUID()
-  const effectiveFeVersion =
-    feVersion ||
-    (discoverFeVersion ? await resolveFeVersion({ fetchImpl, siteBase, userAgent, signal }) : FE_VERSION)
+  const settings = { fetchImpl, chatBase, userAgent, body, signal }
+  let response = await postChat({ ...settings, challengeHeader })
 
-  const rotated = challengeHeader ?? rotatedChallengeHeader
-  rotatedChallengeHeader = ""
-  const challenge =
-    rotated || (await buildFreshChallenge({ fetchImpl, statusBase, userAgent, signal }))
-
-  const settings = {
-    fetchImpl,
-    chatBase,
-    userAgent,
-    feVersion: effectiveFeVersion,
-    body,
-    signals,
-    responseId,
-    signal,
-  }
-  let response = await postChat({ ...settings, challengeHeader: challenge })
-
-  if (response.status === 418 || response.status === 403) {
-    const text = await response.clone().text().catch(() => "")
-    const mapped = parseUpstreamBody(text)
-    if (mapped.type === "ERR_CHALLENGE") {
-      const freshChallenge = await buildFreshChallenge({
-        fetchImpl,
-        statusBase,
-        userAgent,
-        signal,
-        attempts: 1,
-      })
-      response = await postChat({ ...settings, challengeHeader: freshChallenge })
+  if (jsa === true && !challengeHeader && (response.status === 418 || response.status === 403)) {
+    const probeText = await response.clone().text().catch(() => "")
+    if (parseUpstreamBody(probeText).type === "ERR_CHALLENGE") {
+      let freshChallenge = ""
+      try {
+        freshChallenge = await buildFreshChallenge({ fetchImpl, statusBase, userAgent, signal })
+      } catch {
+        freshChallenge = ""
+      }
+      if (freshChallenge) response = await postChat({ ...settings, challengeHeader: freshChallenge })
     }
   }
 

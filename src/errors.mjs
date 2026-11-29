@@ -3,6 +3,7 @@ export const CODES = Object.freeze({
   modelNotFound: "model_not_found",
   rateLimited: "rate_limited",
   clientRejected: "upstream_client_rejected",
+  needsHumanChallenge: "needs_human_challenge",
   signInRequired: "sign_in_required",
   upstreamUnavailable: "upstream_unavailable",
   upstreamTimeout: "upstream_timeout",
@@ -156,24 +157,23 @@ export function classifyUpstream(status, text, { model = "" } = {}) {
 
   if (upstreamType === "ERR_CHALLENGE") {
     return {
-      status: 429,
-      code: CODES.rateLimited,
-      retryHint: "challenge",
-      message: `Duck.ai 要求重新通过人机校验，这次请求没有带上有效的校验值：${detail}${modelNote}。插件会重新取一次校验值；连续失败说明上游改了校验算法，请等插件更新。`,
+      status: 502,
+      code: CODES.needsHumanChallenge,
+      message: `Duck.ai 要求在浏览器里做一次性人机验证（${detail}${modelNote}）：这条信任是**按出口网络/IP**记的，不是按账号，也没有 cookie。请在同一个网络的桌面 Chrome 里打开 https://duck.ai/chat，关掉 Continue 卡片并解一次「选出含鸭子的方块」，然后立刻重试；换代理节点会让刚打开的信任窗口作废（插件和浏览器同时失效）。`,
     }
   }
 
   if (upstreamType === "ERR_BN_LIMIT") {
     const overrideCode = body.overrideCode
-    const entrypointRejected = overrideCode === "8e04"
-    const reason = entrypointRejected
-      ? "上游认为这个客户端不是它认可的入口（缺少入口attestation）"
-      : "上游的机器人防护拒绝了这个客户端的指纹"
+    const hint =
+      overrideCode === "9fb9" || overrideCode === "80a6"
+        ? "客户端少了 UA 或 sec-fetch-mode，属于插件自身的形状问题"
+        : "当前网络还没通过验证，或这个客户端形状不被接受"
     return {
       status: 502,
       code: CODES.clientRejected,
       retryHint: "client-rejected",
-      message: `Duck.ai 拒绝了这次请求：${reason}（ERR_BN_LIMIT，overrideCode=${overrideCode || "unknown"}）${modelNote}。这不是额度问题，也不是你的网络问题；插件已进入长冷却，请不要连续重试。要真正跑通，需要一个能被上游认可的客户端指纹（浏览器直连 duck.ai 可用）。`,
+      message: `Duck.ai 拒绝了这次请求：${hint}（ERR_BN_LIMIT，overrideCode=${overrideCode || "unknown"}）${modelNote}。这不是额度问题，也不是限流；请先跑 node scripts/trust.mjs 在同一个网络里打开信任窗口，再用 node scripts/probe-live.mjs 复查。不要连续重试。`,
     }
   }
 
@@ -270,7 +270,15 @@ export function classifyUpstream(status, text, { model = "" } = {}) {
     return { status: 404, code: CODES.modelNotFound, message: `上游返回 HTTP 404：${detail}${modelNote}` }
   }
 
-  if (status === 418 || status === 429) {
+  if (status === 418) {
+    return {
+      status: 502,
+      code: CODES.needsHumanChallenge,
+      message: `Duck.ai 回了 418 但没给错误类型：先按「需要一次性人机验证」处理（${detail}${modelNote}）。在同一个网络里用 Chrome 打开 https://duck.ai/chat 解一次鸭子方块，再重试。`,
+    }
+  }
+
+  if (status === 429) {
     return {
       status: 429,
       code: CODES.rateLimited,

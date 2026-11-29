@@ -15,7 +15,6 @@ import {
   RATE_LIMIT_CAP_MS,
   SDK,
   SESSION_HEADER,
-  SITE,
 } from "./src/context.mjs"
 import { CODES, asApiError, classifyUpstream, errorResponse } from "./src/errors.mjs"
 import {
@@ -130,9 +129,7 @@ async function relayChat({
   fetchImpl,
   statusBase,
   chatBase,
-  siteBase,
-  feVersion,
-  discoverFeVersion,
+  jsa,
   sessionId,
   optionOn,
 }) {
@@ -174,9 +171,7 @@ async function relayChat({
       fetchImpl,
       statusBase,
       chatBase,
-      siteBase,
-      feVersion,
-      discoverFeVersion,
+      jsa,
       startedAt: sessionStartedAt(sessionId),
     })
   } catch (error) {
@@ -251,9 +246,7 @@ async function relayImage({
   fetchImpl,
   statusBase,
   chatBase,
-  siteBase,
-  feVersion,
-  discoverFeVersion,
+  jsa,
   sessionId,
 }) {
   let request
@@ -277,9 +270,7 @@ async function relayImage({
       fetchImpl,
       statusBase,
       chatBase,
-      siteBase,
-      feVersion,
-      discoverFeVersion,
+      jsa,
       startedAt: sessionStartedAt(sessionId),
     })
   } catch (error) {
@@ -332,12 +323,7 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {  const optionO
   const fetchImpl = typeof options?.fetch === "function" ? options.fetch : fetch
   const statusBase = String(options?.apiBase || API_BASE).replace(/\/+$/, "")
   const chatBase = String(options?.chatBase || CHAT_BASE).replace(/\/+$/, "")
-  const siteBase = String(options?.siteBase || SITE).replace(/\/+$/, "")
-  const feVersion = typeof options?.feVersion === "string" ? options.feVersion.trim() : ""
-  const discoverFeVersion =
-    options?.discoverFeVersion === undefined
-      ? typeof options?.fetch !== "function"
-      : options.discoverFeVersion === true
+  const jsa = options?.jsa === true
   const minimumGapMs = Number.isFinite(options?.minGapMs) ? Math.max(0, Number(options.minGapMs)) : MINIMUM_GAP_MS
   const penaltyBaseMs = Number.isFinite(options?.penaltyBaseMs)
     ? Math.max(0, Number(options.penaltyBaseMs))
@@ -484,9 +470,7 @@ export const DuckAiPlugin = async (input = {}, options = {}) => {  const optionO
                 fetchImpl,
                 statusBase,
                 chatBase,
-                siteBase,
-                feVersion,
-                discoverFeVersion,
+                jsa,
                 sessionId: sessionIdOf(requestInput, init),
               }
               return isImageRequest ? await relayImage(passthrough) : await relayChat({ ...passthrough, optionOn })

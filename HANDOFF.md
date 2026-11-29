@@ -93,6 +93,25 @@
 6. 图像条目的上游对话模型固定为 `gpt-6-luna`（`IMAGE_TURN_MODEL`）：bundle 里开生图时模型选择器
    被禁用，新对话用默认模型。这是本实现里唯一需要按上游默认值落定的点。
 
+## 四之二、纯 Node 传输与信任窗口（task-14）
+
+1. **头只剩四个**：`content-type: application/json`、`accept: text/event-stream`、
+   `user-agent`（`context.mjs` 的稳定 Chrome UA）、`sec-fetch-mode: cors`。
+   `x-vqd-hash-1` / `x-fe-version` / `x-fe-signals` / `x-duckai-*` / `origin` / `referer` **全部不再发**。
+2. **JSA 默认不用**。开关只有一个：工厂选项 `jsa: true`。打开后只做「撞到 `ERR_CHALLENGE` 才取一次挑战、
+   重试一次」，取不到就按原响应返回，绝不阻断。`buildChallengeHeader` / `runChallenge` 等函数保留
+   （DOM 影子与 12 份回归样本仍被测试覆盖），但不再是主路径。
+3. **两级门**：形状门（UA + sec-fetch-mode）失败 = `ERR_BN_LIMIT`；信任门（按出口 IP）= 冷 IP 回
+   `ERR_CHALLENGE`（3×3 鸭子方块）。解一次后任何传输都过，没有 cookie，实测 ≥7 分钟，TTL 未知。
+   换代理节点会让插件和浏览器同时失效。
+4. **错误码新增一个**：`needsHumanChallenge = "needs_human_challenge"`（502），`ERR_CHALLENGE` 与
+   无类型的 418 都走它；**不重试、不冷却**。`ERR_BN_LIMIT` 仍是 `upstream_client_rejected`（502 + 长冷却），
+   文案改指 `scripts/trust.mjs`。`CODES` 现在十一个。
+5. **`scripts/trust.mjs`**：操作者工具。用 `createRequire("D:/AI/magpie/magpie-hub/package.json")` 解析
+   Playwright（不写进 `package.json`，找不到时退出码 2 并给出安装命令）；开系统 Chrome 有头，
+   打开 `https://duck.ai/chat`，点掉 Continue 卡片，等人解鸭子方块，然后每 15 秒用一次纯 Node 探测，
+   拿到 200 或超时退出。**插件运行时绝不 import 任何浏览器代码。**
+
 ## 五、task-4 必须覆盖
 
 1. `node --test`：假上游（`node:http` 监听 127.0.0.1:0）覆盖 status / models / chat 三条路由，

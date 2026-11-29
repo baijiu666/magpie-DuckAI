@@ -10,8 +10,8 @@
 ```
 agent                 magpie 网关                duck.ai 上游
 ─────                 ───────────                ────────────
-model: duckai/x  →  POST /chat/completions  →  GET  /duckchat/v1/status（取校验挑战）
-messages[] 数组      SSE 期望                    POST /duckchat/v1/chat（x-vqd-hash-1 + SSE）
+model: duckai/x  →  POST /chat/completions  →  POST /duckchat/v1/chat（四个头 + SSE）
+messages[] 数组      SSE 期望                    JSA 默认不发（jsa 开关才用）
                      loader.fetch 接管整条链路   帧：JSON {action,...} 与纯文本增量
 ```
 
@@ -23,28 +23,31 @@ messages[] 数组      SSE 期望                    POST /duckchat/v1/chat（x-
 | `src/models.mjs` | 活目录 + 静态回退、`resolveModel`（未知模型必须 404） |
 | `src/history.mjs` | OpenAI messages → duck.ai messages（文字 part 数组） |
 | `src/relay.mjs` | 上游帧 → OpenAI SSE；帧解析只有 `readFrame` 一个小函数 |
-| `src/upstream.mjs` | 校验挑战（node:vm + DOM 影子）、JSA 组装、对话 POST、网络错误归一 |
+| `src/images.mjs` | `/v1/images/generations` 的入参校验与响应形状 |
+| `src/upstream.mjs` | 最小传输（四个头）、可选 JSA（`jsa`）、对话 POST、网络错误归一 |
 | `src/errors.mjs` | 错误词表、上游错误分类、`X-Magpie-Sign-In: kept` |
 | `src/usage.mjs` | 一条免登录窗口，`used` 必填 |
-| `src/throttle.mjs` | 串行闸门 + 最小间隔 + 429/418 冷却 |
+| `src/throttle.mjs` | 串行闸门 + 最小间隔 + 失败退避（人机验证不触发冷却） |
 
 ## 二、上游事实（2026-11-29 实测）
 
 1. 模型目录：`GET https://duckduckgo.com/duckchat/v1/models`。免登录可用的判据是
    `entityHasAccess === true`。今天是 `gpt-6-luna`、`gpt-5.4-mini`、`claude-haiku-5-5`、
    `mistral-small-2603`、`tinfoil/gpt-oss-120b`、`tinfoil/gemma4-31b`。
-2. 握手：`GET /duckchat/v1/status` 带 `x-vqd-accept: 1` 回响应头 `x-vqd-hash-1`。
-   这个头是 base64 后的**混淆 JS**。在 `node:vm` 里跑它，拿到 `{server_hashes, client_hashes,
-   signals, meta}`。对每个 `client_hashes` 做 SHA-256 取 base64，补 `meta.origin/stack/duration`，
-   再 base64 整个 JSON，就是对话请求要带的 `x-vqd-hash-1`。
-3. 对话：`POST https://duck.ai/duckchat/v1/chat`（status 与目录在 `duckduckgo.com`），带
-   `content-type`、`accept: text/event-stream`、`x-vqd-hash-1`、`x-fe-version`、`x-fe-signals`、
-   `origin`/`referer` `https://duck.ai` 与 `x-duckai-*` 入口头。成功响应会回一个新的
-   `x-vqd-hash-1`，下一轮直接复用，不必每次取 status。
-4. 已知错误体：`{"action":"error","status":418,"type":"ERR_CHALLENGE"}`（校验值缺失）、
-   `{"type":"ERR_BN_LIMIT","overrideCode":"d0d7"|"8e04"}`（客户端指纹被机器人防护拦住）。
-5. 本机代理出口被拦（`ERR_BN_LIMIT`）。同机浏览器直连 duck.ai 可用，所以这是**客户端指纹**问题，
-   不是 IP 问题，也不是 `x-fe-version` 过期（实测现取的值与常量一致）。
+2. 握手（**只在 `jsa` 开关打开时才走**）：`GET /duckchat/v1/status` 带 `x-vqd-accept: 1` 回响应头
+   `x-vqd-hash-1`，是 base64 后的混淆 JS。在 `node:vm` 里跑它，拿到 `{server_hashes, client_hashes,
+   signals, meta}`；对每个 `client_hashes` 做 SHA-256 取 base64，补 `meta.origin/stack/duration`，
+   再 base64 整个 JSON 当 `x-vqd-hash-1`。这条链路保留但**不是主路径**：纯 Node 不需要它。
+3. 对话：`POST https://duck.ai/duckchat/v1/chat`（status 与目录在 `duckduckgo.com`）。
+   **纯 Node 只需要四个头**：`content-type: application/json`、`accept: text/event-stream`、
+   `user-agent`（任意非空；我们用稳定 Chrome UA）、`sec-fetch-mode: cors`。
+   不需要 cookie、`sec-ch-ua`、`x-vqd-hash-1`、`x-fe-version`、`x-fe-signals`、`x-duckai-*`，也不需要 TLS 伪装。
+4. 门是**两级**：① 形状（有 UA + `sec-fetch-mode`）不过 → `418 ERR_BN_LIMIT`，**不给人机验证**，
+   重试无用；② 出口 IP 的服务端信任态，冷 IP 会回 `418 ERR_CHALLENGE`（body 里 `cd.p` 是 3×3 鸭子的 9 个
+   方块 sha1）。在浏览器里解一次 → 该 IP 变可信 → **任何传输方式都过**（含 Node、含 headless）。
+   信任**按 IP 记、没有 cookie**，实测至少 7 分钟，真实 TTL 未知；换代理节点会让插件和浏览器同时失效。
+5. `x-vqd-hash-1`（JSA）**不再是必需品**：默认不发。只有开了 `jsa` 开关且上游回 `ERR_CHALLENGE` 时，
+   才顺手取一次挑战重试一次；取不到就照原样返回，绝不因为挑战失败挡住一个本来能过的请求。
 
 ## 二之二、图像生成（2026-11-30 从 bundle 取证）
 
@@ -84,7 +87,7 @@ body: { model: "gpt-6-luna", messages:[{role:"user",content:[{type:"text",text:"
 |---|---|---|
 | 1 | 用户选的模型没跑，答案来自别的模型 | 未知 model 名不能让上游兜底。`resolveModel` 不认识的必须 404，且在任何上游调用之前 |
 | 2 | 用户发图，模型说看不到 | 本插件只转发文字。`capabilities.input.image` 一律 `false`，历史里把图片替换成一句说明。不要为了「看起来支持」把布尔改成 true |
-| 3 | 校验值被复用一整天，突然全部 418 | 挑战是**每次请求随机**的。不要跨对话请求缓存；失败时重新取一次再试 |
+| 3 | 用户怎么试都 418，以为插件坏了 | 先分两级：`ERR_BN_LIMIT` = 形状/网络没通过（跑 `scripts/trust.mjs`），`ERR_CHALLENGE` = 就在等人解鸭子方块。别当成限流 |
 | 4 | 断流、取消后插件宿主进程挂掉 | `reader.cancel()` 可能同步抛，也可能异步 reject。`try/catch` 与 `.catch()` 双保险，并保证读完后不再 cancel |
 | 5 | 用户看到「模型不存在」，其实端点写错了 | 不支持的端点回 501，绝不回 404 |
 | 6 | 卡片刻度显示「剩余 100%」并把号排到路由最前 | `usage.windows[].used` 必须是有限数字 |
@@ -98,7 +101,9 @@ body: { model: "gpt-6-luna", messages:[{role:"user",content:[{type:"text",text:"
 ```bash
 node --test                  # 本地假上游测试，不联网
 node scripts/check.mjs       # 形状自查
+node scripts/trust.mjs       # 一次性信任引导：有头 Chrome + 人工解鸭子方块 + 纯 Node 轮询
 node scripts/probe-live.mjs  # 真机打一发（需要可用出口）
+node scripts/probe-image.mjs # 真机生一张图
 
 magpie plugin add "D:\AI\magpie\magpie-DuckAI"
 magpie plugin login duckai 1
@@ -118,3 +123,57 @@ magpie plugin login duckai 1
 - 成功帧的 `message` 形状来自公开实现，标 GUESSED：解析要同时接受顶层字符串与嵌套 content。
 - 图片/文件上传端点没有找到，所以本插件不声称支持附件。
 - `durableStream` 需要对话公钥，本插件不带它。
+
+## 七、测试与自查（task-4）
+
+```bash
+node --test              # 139 个测试，本地假上游（node:http 监听 127.0.0.1:0），零网络
+node scripts/check.mjs   # 138 个形状检查点，退出码非 0 = 不合规
+```
+
+- 测试按模块分文件：`tests/challenge.test.mjs`（握手与挑战）、`models`、`history`、`relay`、
+  `errors`、`throttle`、`plugin`（端到端装配）、`image`（`/v1/images/generations`）。
+- 所有测试都通过工厂选项注入 `fetch` / `apiBase` / `chatBase` / `siteBase`，并把
+  `minGapMs`、`penaltyBaseMs`、`penaltyCapMs`、`clientRejectedFloorMs` 归零；不要用真 sleep 测退避。
+- **不要硬编码模型数量**：从 `_internal.allModelIds()` / `src/models.mjs` 的 `allChatModelIds()` 读，
+  断言属性（两张表一致、能力位、图像 id 不在聊天集里）而不是数量。加模型时测试不该改。
+- 挑战用真源码：默认读 `D:/AI/magpie/_research/duckai/capture/challenges/challenge-*.js`，
+  可用环境变量 `MAGPIE_DUCKAI_CHALLENGE_DIR` 覆盖；目录不存在时相关用例自动 skip。
+- `scripts/check.mjs` 的十组：文件、包元数据、registry-entry、图标/入口形状、模型表、
+  错误词表（也要对得上 `ERROR-CODES.md`）、usage 形状、无注释、无密钥/占位符、CHANGELOG 标题。
+  它用离线 `fetch` 桩，跑它不会联网。注释检测器在 `scripts/comments.mjs`，由
+  `tests/check.test.mjs` 单独覆盖（含 `accept: "*/*"` 与正则字面量的反例）。
+
+## 八、挑战必须一直鲁棒
+
+1. 挑战源码**每次请求随机**，抓到的 12 份真实样本是回归集：`node --test` 会全部过一遍。
+   改 `src/upstream.mjs` 的 DOM 影子后必须重跑；一份跑不过就说明影子又缺了什么。
+2. 挑战值**不再逐请求获取**。默认路径根本不取挑战；只有 `jsa` 开关打开且真的被 `ERR_CHALLENGE` 拒了，
+   才取一次、用一次。不要恢复「每个请求先取挑战」的旧规则。
+3. 执行失败要重新取新挑战，最多 3 次（含首次）；不要把「挑战跑不起来」报成网络错误。
+4. 不要为了绕过挑战去伪造头或缓存值：上游按请求下发，缓存只会整批 418。
+
+## 九、两级门与信任窗口（怎么对用户说话）
+
+1. **形状门**：`user-agent` 与 `sec-fetch-mode` 缺一不可。缺了 → `418 ERR_BN_LIMIT`
+   （`80a6` 无 UA / `9fb9` 无 sec-fetch-mode），**不给人机验证**，重试无用。
+2. **信任门**：按出口 IP 的服务端状态，冷 IP 回 `418 ERR_CHALLENGE`（`cd.p` = 3×3 鸭子方块）。
+   在浏览器里解一次即可，之后 Node 直连就 200；**没有 cookie**，实测至少 7 分钟，TTL 未知。
+   换代理节点 = 换了 IP = 窗口作废，插件和用户的浏览器同时失效。
+3. 错误出口固定两条：
+   - `418 ERR_CHALLENGE` → 502 `needs_human_challenge`：让用户在同一网络用 Chrome 打开
+     `https://duck.ai/chat` 解一次鸭子方块，然后立刻重试。**不重试、不长冷却**。
+   - `418 ERR_BN_LIMIT` → 502 `upstream_client_rejected`：客户端形状不被接受或这个网络还没验证，
+     指路 `node scripts/trust.mjs`。**绝不循环重试**。
+4. 两条都要一行说清「去做什么」，并且说明「不是限流、不是额度、不是账号问题」。
+   文档、错误文案、日志三处口径必须一致。
+
+## 十、文档规矩
+
+1. `README.md` 面向用户，约 30 行：一句话说明、功能列表、一条安装命令、一句话用法、自检、License。
+   不要写端点、字段、内部实现。
+2. `ERROR-CODES.md` 是**唯一的错误口径**：十一个码、上游触发、用户建议都要有；新增码先改它。
+   `scripts/check.mjs` 会把 `CODES` 的每个值对着这个文件查一遍。
+3. `CHANGELOG.md` 标题必须是 `## <version> — <date>`，且与 `package.json` 的 version 同名。
+4. 注释：**代码里不写注释**（`index.mjs` 与 `src/` 都在查）。`scripts/check.mjs` 的检测器会跳过
+   字符串与正则字面量（`accept: "*/*"` 这类不会误报），所以别靠「藏进字符串」绕过去。
