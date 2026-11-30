@@ -35,7 +35,6 @@ import { imageHistoryOf, imageResponseBody, imageTurnOptions, readImageRequest }
 import { currentUserAgent } from "./src/identity.mjs"
 import { listCatalogue, openChatStream } from "./src/upstream.mjs"
 import { collectFrames, collectImage, completionOf, sseResponse, streamFramesToOpenAI, textChunks } from "./src/relay.mjs"
-import { buildUsageFor } from "./src/usage.mjs"
 import { createThrottle } from "./src/throttle.mjs"
 
 const ANONYMOUS_UID = "duckai-anon"
@@ -460,9 +459,6 @@ export const DuckAiPlugin = async (_input = {}, options = {}) => {
         }
       },
 
-      async usage() {
-        return buildUsageFor()
-      },
     },
 
     provider: {
