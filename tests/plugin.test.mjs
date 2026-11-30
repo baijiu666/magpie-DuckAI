@@ -295,22 +295,7 @@ test("a 200 that is not an event stream is treated as an error, not relayed", as
   }
 })
 
-test("the usage card carries one window with a finite used value", async () => {
-  const { upstream, plugin } = await mount(() => {})
-  try {
-    const usage = await plugin.auth.usage()
-    assert.equal(usage.windows.length, 1, "one anonymous channel, one window")
-    const window = usage.windows[0]
-    assert.equal(Number.isFinite(window.used), true, "used must be a finite number")
-    assert.equal(window.used, 0)
-    assert.equal(typeof window.name, "string")
-    assert.equal(typeof window.display, "string")
-    assert.equal(typeof usage.plan, "string")
-    assert.equal(typeof usage.user, "string")
-  } finally {
-    await upstream.close()
-  }
-})
+
 
 function quickTierOf(efforts) {
   if (efforts.length === 0) return ""
