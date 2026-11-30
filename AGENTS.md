@@ -11,7 +11,7 @@
 agent                 magpie 网关                duck.ai 上游
 ─────                 ───────────                ────────────
 model: duckai/x  →  POST /chat/completions  →  POST /duckchat/v1/chat（四个头 + SSE）
-messages[] 数组      SSE 期望                    JSA 默认不发（jsa 开关才用）
+messages[] 数组      SSE 期望                    不发 JSA 头（挑战在浏览器解）
                      loader.fetch 接管整条链路   帧：JSON {action,...} 与纯文本增量
 ```
 
@@ -24,7 +24,7 @@ messages[] 数组      SSE 期望                    JSA 默认不发（jsa 开�
 | `src/history.mjs` | OpenAI messages → duck.ai messages（文字 part 数组） |
 | `src/relay.mjs` | 上游帧 → OpenAI SSE；帧解析只有 `readFrame` 一个小函数 |
 | `src/images.mjs` | `/v1/images/generations` 的入参校验与响应形状 |
-| `src/upstream.mjs` | 最小传输（四个头）、可选 JSA（`jsa`）、对话 POST、网络错误归一 |
+| `src/upstream.mjs` | 最小传输（四个头）、对话 POST、目录拉取、网络错误归一 |
 | `src/identity.mjs` | 客户端 UA：本机 Chrome 版本推导 + `trust.mjs` 落盘的身份 + 缓存/失效 |
 | `src/errors.mjs` | 错误词表、上游错误分类、`X-Magpie-Sign-In: kept` |
 | `src/usage.mjs` | 一条免登录窗口，`used` 必填 |
@@ -35,11 +35,9 @@ messages[] 数组      SSE 期望                    JSA 默认不发（jsa 开�
 1. 模型目录：`GET https://duckduckgo.com/duckchat/v1/models`。免登录可用的判据是
    `entityHasAccess === true`。今天是 `gpt-6-luna`、`gpt-5.4-mini`、`claude-haiku-5-5`、
    `mistral-small-2603`、`tinfoil/gpt-oss-120b`、`tinfoil/gemma4-31b`。
-2. 握手（**只在 `jsa` 开关打开时才走**）：`GET /duckchat/v1/status` 带 `x-vqd-accept: 1` 回响应头
-   `x-vqd-hash-1`，是 base64 后的混淆 JS。在 `node:vm` 里跑它，拿到 `{server_hashes, client_hashes,
-   signals, meta}`；对每个 `client_hashes` 做 SHA-256 取 base64，补 `meta.origin/stack/duration`，
-   再 base64 整个 JSON 当 `x-vqd-hash-1`。这条链路保留但**不是主路径**：纯 Node 不需要它。
-3. 对话：`POST https://duck.ai/duckchat/v1/chat`（status 与目录在 `duckduckgo.com`）。
+2. 状态端点不参与对话。插件**不在进程内执行上游下发的 JavaScript**：`node:vm` 不是安全边界。
+   校验只能由用户在同一网络的桌面 Chrome 里完成；插件不取、不跑、不缓存校验值。
+3. 对话：`POST https://duck.ai/duckchat/v1/chat`（目录在 `duckduckgo.com`）。
    **纯 Node 只需要四个头**：`content-type: application/json`、`accept: text/event-stream`、
    `user-agent`（任意非空；我们用稳定 Chrome UA）、`sec-fetch-mode: cors`。
    不需要 cookie、`sec-ch-ua`、`x-vqd-hash-1`、`x-fe-version`、`x-fe-signals`、`x-duckai-*`，也不需要 TLS 伪装。
@@ -49,8 +47,8 @@ messages[] 数组      SSE 期望                    JSA 默认不发（jsa 开�
    Node 直连就 200。实测同一 IP 同一分钟：`Chrome/158.0.0.0` 200，`Chrome/159`、`Chrome/141`、
    `Chrome/1`、无 Chrome token、`node` 全部 `ERR_CHALLENGE e1b9`；curl/Firefox 是 `ERR_BN_LIMIT`。
    **没有 cookie**，实测至少 7 分钟，TTL 未知；换代理节点、或 Chrome 自动升级换掉 UA，窗口都作废。
-5. `x-vqd-hash-1`（JSA）**不是必需品**：默认不发。只有开了 `jsa` 开关且上游回 `ERR_CHALLENGE` 时，
-   才顺手取一次挑战重试一次；取不到就照原样返回，绝不因为挑战失败挡住一个本来能过的请求。
+5. `x-vqd-hash-1`（JSA）**不发**。上游回 `418 ERR_CHALLENGE` 时只报 `needs_human_challenge`，
+   请用户在同一网络的桌面 Chrome 里解一次；插件不重试，也不代跑校验脚本。
 
 ## 二之一、客户端身份（UA）怎么来
 
@@ -144,18 +142,16 @@ magpie plugin login duckai 1
 ## 七、测试与自查（task-4）
 
 ```bash
-node --test              # 135 个测试，本地假上游（node:http 监听 127.0.0.1:0），零网络
-node scripts/check.mjs   # 149 个形状检查点，退出码非 0 = 不合规
+node --test              # 128 个测试，本地假上游（node:http 监听 127.0.0.1:0），零网络
+node scripts/check.mjs   # 147 个形状检查点，退出码非 0 = 不合规
 ```
 
-- 测试按模块分文件：`tests/challenge.test.mjs`（握手与挑战）、`models`、`history`、`relay`、
+- 测试按模块分文件：`tests/challenge.test.mjs`（挑战策略：不执行上游脚本）、`models`、`history`、`relay`、
   `errors`、`throttle`、`plugin`（端到端装配）、`image`（`/v1/images/generations`）。
 - 所有测试都通过工厂选项注入 `fetch` / `apiBase` / `chatBase` / `siteBase`，并把
   `minGapMs`、`penaltyBaseMs`、`penaltyCapMs`、`clientRejectedFloorMs` 归零；不要用真 sleep 测退避。
 - **不要硬编码模型数量**：从 `_internal.allModelIds()` / `src/models.mjs` 的 `allChatModelIds()` 读，
   断言属性（两张表一致、能力位、图像 id 不在聊天集里）而不是数量。加模型时测试不该改。
-- 挑战用真源码：默认读 `D:/AI/magpie/_research/duckai/capture/challenges/challenge-*.js`，
-  可用环境变量 `MAGPIE_DUCKAI_CHALLENGE_DIR` 覆盖；目录不存在时相关用例自动 skip。
 - `scripts/check.mjs` 的十组：文件、包元数据、registry-entry、图标/入口形状、模型表、
   错误词表（也要对得上 `ERROR-CODES.md`）、usage 形状、无注释、无密钥/占位符、CHANGELOG 标题。
   它用离线 `fetch` 桩，跑它不会联网。注释检测器在 `scripts/comments.mjs`，由
@@ -166,14 +162,13 @@ node scripts/check.mjs   # 149 个形状检查点，退出码非 0 = 不合规
   `tinfoil/gpt-oss-120b` 曾因为被发了 `none` 而回 `400 ERR_BAD_REQUEST`。
   插件不再声明 `auth.options`（0.1.4 起）：没有开关能升档，要改行为只能改目录授予或代码。
 
-## 八、挑战必须一直鲁棒
+## 八、挑战只在浏览器里解
 
-1. 挑战源码**每次请求随机**，抓到的 12 份真实样本是回归集：`node --test` 会全部过一遍。
-   改 `src/upstream.mjs` 的 DOM 影子后必须重跑；一份跑不过就说明影子又缺了什么。
-2. 挑战值**不再逐请求获取**。默认路径根本不取挑战；只有 `jsa` 开关打开且真的被 `ERR_CHALLENGE` 拒了，
-   才取一次、用一次。不要恢复「每个请求先取挑战」的旧规则。
-3. 执行失败要重新取新挑战，最多 3 次（含首次）；不要把「挑战跑不起来」报成网络错误。
-4. 不要为了绕过挑战去伪造头或缓存值：上游按请求下发，缓存只会整批 418。
+1. 插件**不在进程内执行**上游下发的校验脚本：`node:vm` 没有安全边界，宿主对象和函数都能穿出去。
+2. 插件**不取、不缓存、不重放** `x-vqd-hash-1`。默认路径只发四个头。
+3. `418 ERR_CHALLENGE` → 502 `needs_human_challenge`：让用户在同一网络用 Chrome 打开
+   `https://duck.ai/chat` 解一次鸭子方块，然后立刻重试。**不重试、不长冷却**。
+4. 不要为了绕过挑战去伪造头或缓存值：上游按出口 IP 与 UA 记账，伪造只会整批失败。
 
 ## 九、两级门与信任窗口（怎么对用户说话）
 

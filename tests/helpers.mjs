@@ -1,12 +1,7 @@
 import http from "node:http"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
 
 const { DuckAiPlugin } = await import("../index.mjs")
-const { forgetChallenge, forgetFeVersion } = await import("../src/upstream.mjs")
-
-export const CHALLENGE_DIR =
-  process.env.MAGPIE_DUCKAI_CHALLENGE_DIR || "D:/AI/magpie/_research/duckai/capture/challenges"
+const { forgetFeVersion } = await import("../src/upstream.mjs")
 
 export async function startUpstream(handler) {
   const requests = []
@@ -78,43 +73,6 @@ export function finishReasonsOf(frames) {
   return frames.map((frame) => frame.json?.choices?.[0]?.finish_reason ?? null).filter(Boolean)
 }
 
-export function challengePayloadOf(header) {
-  return JSON.parse(Buffer.from(String(header), "base64").toString("utf8"))
-}
-
-export const SYNTHETIC_CHALLENGE_SOURCE = `(() => {
-  const probe = document.createElement("div")
-  probe.innerHTML = "<br><div></br><br></div"
-  const shape = String(2124 + probe.innerHTML.length * probe.querySelectorAll("*").length)
-  const frame = document.createElement("iframe")
-  frame.srcdoc = "probe"
-  const frameText = String(frame.contentWindow && frame.contentWindow.document.body.textContent)
-  document.body.appendChild(probe)
-  document.body.removeChild(probe)
-  return {
-    server_hashes: ["server-hash-one", "server-hash-two", "server-hash-three"],
-    client_hashes: [navigator.userAgent, "client-hash-two", "client-hash-three"],
-    signals: [{ probe: shape, frame: frameText }],
-    meta: { v: "1", challenge_id: "synthetic-challenge-id", timestamp: 1700000000, debug: false },
-  }
-})()`
-
-export const BROKEN_CHALLENGE_SOURCE = `(() => {
-  throw new Error("challenge blew up")
-})()`
-
-export function capturedChallenges() {
-  if (!existsSync(CHALLENGE_DIR)) return []
-  return readdirSync(CHALLENGE_DIR)
-    .filter((name) => name.endsWith(".js") && !name.includes(".deob."))
-    .sort()
-    .map((name) => ({ name, source: readFileSync(join(CHALLENGE_DIR, name), "utf8") }))
-}
-
-export function challengeHeaderValue(source) {
-  return Buffer.from(String(source), "utf8").toString("base64")
-}
-
 export function catalogueEntry(id, overrides = {}) {
   return {
     id,
@@ -136,7 +94,6 @@ export function catalogueBody(entries) {
 }
 
 export async function mount(handler, { factory = {}, input = {} } = {}) {
-  forgetChallenge()
   forgetFeVersion()
   const upstream = await startUpstream(handler)
   const options = {

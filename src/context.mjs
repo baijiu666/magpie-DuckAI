@@ -2,8 +2,6 @@ export const PROVIDER = "duckai"
 
 export const PROVIDER_NAME = "Duck.ai"
 
-export const SITE = "https://duck.ai"
-
 export const API_BASE = "https://duckduckgo.com"
 
 export const BASE = API_BASE
@@ -26,8 +24,6 @@ export const IDENTITY_FILE = "magpie-duckai-client.json"
 
 export const IDENTITY_CACHE_MS = 600_000
 
-export const STATUS_PATH = "/duckchat/v1/status"
-
 export const MODELS_PATH = "/duckchat/v1/models"
 
 export const CHAT_PATH = "/duckchat/v1/chat"
@@ -37,10 +33,6 @@ export const CHAT_TIMEOUT_MS = 180_000
 export const CATALOGUE_TIMEOUT_MS = 3_000
 
 export const CATALOGUE_STALE_MS = 600_000
-
-export const CHALLENGE_TIMEOUT_MS = 1_000
-
-export const CHALLENGE_ATTEMPTS = 3
 
 export const MINIMUM_GAP_MS = 2_000
 
@@ -69,8 +61,6 @@ export const IMAGE_MODEL_ID = "gpt-image-2-5"
 export const IMAGE_MODEL_NAME = "GPT Image 2.5"
 
 export const IMAGE_TURN_MODEL = "gpt-6-luna"
-
-export const CHALLENGE_HEADER = "x-vqd-hash-1"
 
 export const MODELS = Object.freeze([
   {

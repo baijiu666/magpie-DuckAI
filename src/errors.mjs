@@ -14,13 +14,11 @@ export const CODES = Object.freeze({
 })
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, code = "", internal = false, keepSignIn = false, retryHint = "" } = {}) {
+  constructor(message, { status = 0, code = "", retryHint = "" } = {}) {
     super(String(message ?? ""))
     this.name = "ApiError"
     this.status = status
     this.code = code
-    this.internal = internal
-    this.keepSignIn = keepSignIn
     this.retryHint = retryHint
   }
 }
@@ -37,11 +35,10 @@ export function asApiError(error, fallbackMessage = "插件内部错误") {
     return new ApiError(message, {
       status,
       code,
-      keepSignIn: error?.keepSignIn === true,
       retryHint: typeof error?.retryHint === "string" ? error.retryHint : "",
     })
   }
-  return new ApiError(message, { status: 502, code: CODES.internalError, internal: true })
+  return new ApiError(message, { status: 502, code: CODES.internalError })
 }
 
 function errorTypeOf(status, code) {
@@ -85,7 +82,7 @@ export function errorFrame(error) {
 
 export function parseUpstreamBody(text) {
   const raw = String(text ?? "").trim()
-  const empty = { raw: "", type: "", status: 0, message: "", overrideCode: "", retriable: undefined, json: null }
+  const empty = { raw: "", type: "", status: 0, message: "", overrideCode: "", json: null }
   if (!raw) return empty
   if (raw.startsWith("{") || raw.startsWith("[")) {
     let json
@@ -114,7 +111,6 @@ export function parseUpstreamBody(text) {
         message,
         code,
         overrideCode,
-        retriable: typeof json.retriable === "boolean" ? json.retriable : undefined,
         json,
       }
     }
@@ -315,25 +311,19 @@ export function classifyUpstream(status, text, { model = "", userAgent = "" } = 
   }
 }
 
-export function looksLikeErrorJson(text) {
-  const raw = String(text ?? "").trimStart()
-  if (!raw.startsWith("{")) return null
-  const body = parseUpstreamBody(raw)
-  if (!body.json) return null
-  if (body.type.startsWith("ERR_") || body.json.action === "error") return classifyUpstream(Number(body.status) || 502, raw)
-  return null
+export function apiErrorFromUpstream(status, text, options) {
+  const mapped = classifyUpstream(status, text, options)
+  return new ApiError(mapped.message, {
+    status: mapped.status,
+    code: mapped.code,
+    retryHint: mapped.retryHint ?? "",
+  })
 }
 
 export function errorFromFrame(frameBody) {
   const raw = typeof frameBody === "string" ? frameBody : JSON.stringify(frameBody ?? {})
   const body = parseUpstreamBody(raw)
-  const mapped = classifyUpstream(Number(body.status) || 502, raw)
-  return new ApiError(mapped.message, {
-    status: mapped.status,
-    code: mapped.code,
-    keepSignIn: mapped.keepSignIn === true,
-    retryHint: mapped.retryHint,
-  })
+  return apiErrorFromUpstream(Number(body.status) || 502, raw)
 }
 
 export function imageFailureError(detail) {

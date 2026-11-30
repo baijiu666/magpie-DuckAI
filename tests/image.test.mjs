@@ -1,24 +1,15 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { IMAGE_MODEL_ID, IMAGE_TURN_MODEL, STATUS_PATH } from "../src/context.mjs"
+import { IMAGE_MODEL_ID, IMAGE_TURN_MODEL } from "../src/context.mjs"
 import { CODES } from "../src/errors.mjs"
 import {
-  SYNTHETIC_CHALLENGE_SOURCE,
-  challengeHeaderValue,
   collectSSE,
   jsonReply,
   mount,
   sse,
 } from "./helpers.mjs"
 
-const STATUS_HEADER = { "x-vqd-hash-1": challengeHeaderValue(SYNTHETIC_CHALLENGE_SOURCE) }
-
 const imageUpstream = (chatHandler) => mount((request, response, body, pathname) => {
-  if (pathname === STATUS_PATH) {
-    response.writeHead(200, { "content-type": "application/json", ...STATUS_HEADER })
-    response.end("{}")
-    return
-  }
   if (pathname === "/duckchat/v1/chat") {
     chatHandler(request, response, body)
     return

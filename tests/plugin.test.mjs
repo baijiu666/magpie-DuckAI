@@ -1,11 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { ICON, MODELS, PROVIDER, SESSION_HEADER, STATUS_PATH, UA } from "../src/context.mjs"
+import { ICON, MODELS, PROVIDER, SESSION_HEADER, UA } from "../src/context.mjs"
 import { CODES } from "../src/errors.mjs"
 import { _internal } from "../index.mjs"
 import {
-  SYNTHETIC_CHALLENGE_SOURCE,
-  challengeHeaderValue,
   chatCall,
   collectSSE,
   finishReasonsOf,
@@ -14,15 +12,8 @@ import {
   textOfSSE,
 } from "./helpers.mjs"
 
-const STATUS_HEADER = { "x-vqd-hash-1": challengeHeaderValue(SYNTHETIC_CHALLENGE_SOURCE) }
-
 function chatUpstream(chatHandler, options = {}) {
   return mount((request, response, body, pathname) => {
-    if (pathname === STATUS_PATH) {
-      response.writeHead(200, { "content-type": "application/json", ...STATUS_HEADER })
-      response.end("{}")
-      return
-    }
     if (pathname === "/duckchat/v1/chat") {
       chatHandler(request, response, body)
       return

@@ -89,9 +89,7 @@ async function relayChat({
   body,
   signal,
   fetchImpl,
-  statusBase,
   chatBase,
-  jsa,
   userAgent,
 }) {
   const wantsStream = body?.stream !== false
@@ -130,9 +128,7 @@ async function relayChat({
       reasoningEffort,
       signal,
       fetchImpl,
-      statusBase,
       chatBase,
-      jsa,
       userAgent,
     })
   } catch (error) {
@@ -208,9 +204,7 @@ async function relayImage({
   body,
   signal,
   fetchImpl,
-  statusBase,
   chatBase,
-  jsa,
   userAgent,
 }) {
   let request
@@ -232,9 +226,7 @@ async function relayImage({
       reasoningEffort: turn.reasoningEffort,
       signal,
       fetchImpl,
-      statusBase,
       chatBase,
-      jsa,
       userAgent,
     })
   } catch (error) {
@@ -290,7 +282,6 @@ export const DuckAiPlugin = async (_input = {}, options = {}) => {
   const fetchImpl = typeof options?.fetch === "function" ? options.fetch : fetch
   const statusBase = String(options?.apiBase || API_BASE).replace(/\/+$/, "")
   const chatBase = String(options?.chatBase || CHAT_BASE).replace(/\/+$/, "")
-  const jsa = options?.jsa === true
   const userAgent = (() => {
     const injected = typeof options?.userAgent === "string" ? options.userAgent.trim() : ""
     if (injected) return injected
@@ -457,9 +448,7 @@ export const DuckAiPlugin = async (_input = {}, options = {}) => {
                 body,
                 signal,
                 fetchImpl,
-                statusBase,
                 chatBase,
-                jsa,
                 userAgent,
               }
               return isImageRequest ? await relayImage(passthrough) : await relayChat(passthrough)

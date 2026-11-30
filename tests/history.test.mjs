@@ -78,16 +78,15 @@ test("no system turn means the list is only copied", () => {
   assert.notEqual(folded, parts, "the copy must not alias the input")
 })
 
-test("adjacent turns of the same role merge, images and files add up", () => {
+test("adjacent turns of the same role merge", () => {
   const merged = mergeAdjacent([
-    { role: "user", text: "a", images: 1, files: 0 },
-    { role: "user", text: "b", images: 1, files: 1 },
-    { role: "assistant", text: "c", images: 0, files: 0 },
+    { role: "user", text: "a" },
+    { role: "user", text: "b" },
+    { role: "assistant", text: "c" },
   ])
   assert.equal(merged.length, 2)
   assert.equal(merged[0].text, "a\n\nb")
-  assert.equal(merged[0].images, 2)
-  assert.equal(merged[0].files, 1)
+  assert.equal(merged[1].text, "c")
 })
 
 test("buildHistory: multi-turn keeps the order and uses text parts", () => {
@@ -106,19 +105,17 @@ test("buildHistory: multi-turn keeps the order and uses text parts", () => {
 })
 
 test("buildHistory: images degrade to a note and never become an upload", () => {
-  const { history, notes } = buildHistory([
+  const { history } = buildHistory([
     { role: "user", content: [{ type: "text", text: "look at this" }, IMAGE_PART] },
   ])
   assert.equal(history.length, 1)
   assert.match(textOf(history[0]), /look at this/)
   assert.match(textOf(history[0]), /图片已省略/)
-  assert.equal(notes.length, 1)
-  assert.match(notes[0], /dropped 1 image part/)
   assert.deepEqual(history[0].content.map((part) => part.type), ["text"])
 })
 
 test("buildHistory: several images and file parts are counted in the note", () => {
-  const { history, notes } = buildHistory([
+  const { history } = buildHistory([
     {
       role: "user",
       content: [
@@ -131,9 +128,6 @@ test("buildHistory: several images and file parts are counted in the note", () =
   ])
   assert.match(textOf(history[0]), /2 张图片已省略/)
   assert.match(textOf(history[0]), /附件已省略/)
-  assert.equal(notes.length, 2)
-  assert.match(notes.join(" "), /dropped 2 image part/)
-  assert.match(notes.join(" "), /dropped 1 file part/)
 })
 
 test("buildHistory: an empty conversation yields nothing to send", () => {

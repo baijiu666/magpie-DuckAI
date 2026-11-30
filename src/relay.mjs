@@ -247,18 +247,14 @@ function isTerminal(read) {
 
 export async function collectFrames(source) {
   const collected = []
-  let terminal = false
   for await (const frame of frameTexts(source)) {
     const read = readFrame(frame)
     if (read.kind === "error") throw errorFromFrame(read.payload)
     if (read.kind === "text") collected.push(read.text)
-    if (isTerminal(read)) {
-      terminal = true
-      break
-    }
+    if (isTerminal(read)) break
   }
   const content = collected.join("")
-  return { content: content || EMPTY_ANSWER_NOTE, terminal }
+  return { content: content || EMPTY_ANSWER_NOTE }
 }
 
 export function readImageFrame(rawFrame) {

@@ -208,7 +208,6 @@ test("collectFrames joins the deltas of a terminated stream", async () => {
 
   const empty = await collectFrames(generate([]))
   assert.match(empty.content, /没有返回文本内容/)
-  assert.equal(empty.terminal, false)
 })
 
 test("collectFrames throws on an error frame", async () => {

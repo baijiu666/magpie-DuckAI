@@ -98,7 +98,7 @@ export function partsFromMessages(messages) {
     }
 
     if (!text) continue
-    parts.push({ role, text, images: imageCount, files: fileCount })
+    parts.push({ role, text })
   }
   return parts
 }
@@ -113,7 +113,7 @@ export function foldSystemIntoFirstUser(parts) {
     rest[firstUserIndex].text = [instructions, rest[firstUserIndex].text].filter(Boolean).join("\n\n")
     return rest
   }
-  return [{ role: "user", text: instructions, images: 0, files: 0 }, ...rest]
+  return [{ role: "user", text: instructions }, ...rest]
 }
 
 export function mergeAdjacent(parts) {
@@ -122,8 +122,6 @@ export function mergeAdjacent(parts) {
     const previous = merged[merged.length - 1]
     if (previous && previous.role === part.role) {
       previous.text = [previous.text, part.text].filter(Boolean).join("\n\n")
-      previous.images += part.images
-      previous.files += part.files
       continue
     }
     merged.push({ ...part })
@@ -179,10 +177,5 @@ export function buildHistory(messages, { budget = CONTEXT_BUDGET_CHARS, maxMessa
     (sum, message) => sum + message.content.reduce((inner, part) => inner + part.text.length, 0),
     0,
   )
-  const notes = []
-  const images = merged.reduce((sum, part) => sum + part.images, 0)
-  const files = merged.reduce((sum, part) => sum + part.files, 0)
-  if (images > 0) notes.push(`dropped ${images} image part(s): the anonymous channel cannot upload images`)
-  if (files > 0) notes.push(`dropped ${files} file part(s): the anonymous channel cannot upload files`)
-  return { history, characters, notes }
+  return { history, characters }
 }

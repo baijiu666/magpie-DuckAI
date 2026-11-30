@@ -9,7 +9,6 @@ import {
   errorFromFrame,
   errorResponse,
   imageFailureError,
-  looksLikeErrorJson,
   parseUpstreamBody,
 } from "../src/errors.mjs"
 
@@ -199,18 +198,7 @@ test("parseUpstreamBody reads type, overrideCode, nested messages and plain text
   assert.equal(empty.type, "")
 
   const retriable = parseUpstreamBody('{"retriable":false,"status":418}')
-  assert.equal(retriable.retriable, false)
   assert.equal(retriable.status, 418)
-})
-
-test("looksLikeErrorJson never mistakes an answer for an error", () => {
-  assert.equal(looksLikeErrorJson(upstreamError("ERR_INPUT_LIMIT"))?.status, 400)
-  assert.equal(looksLikeErrorJson('{"action":"error","status":418,"type":"ERR_BN_LIMIT"}')?.code, CODES.clientRejected)
-  assert.equal(looksLikeErrorJson('{"name":"Alice","age":30}'), null)
-  assert.equal(looksLikeErrorJson('{"total":42}'), null)
-  assert.equal(looksLikeErrorJson("{ not json"), null)
-  assert.equal(looksLikeErrorJson("plain text"), null)
-  assert.equal(looksLikeErrorJson(""), null)
 })
 
 test("errorResponse carries the OpenAI error envelope and the sign-in hint", async () => {
@@ -271,7 +259,6 @@ test("asApiError: timeouts, unknown failures, and pass-through", () => {
   const bug = asApiError(new TypeError("x is not a function"))
   assert.equal(bug.status, 502)
   assert.equal(bug.code, CODES.internalError)
-  assert.equal(bug.internal, true)
 
   const same = new ApiError("kept", { status: 400 })
   assert.equal(asApiError(same), same)

@@ -42,7 +42,7 @@ export function readImageRequest(body) {
   }
 
   const model = typeof body?.model === "string" && body.model.trim() ? body.model.trim() : IMAGE_MODEL_ID
-  return { prompt, model, count: requestedCount, size, responseFormat }
+  return { prompt, model }
 }
 
 export function imageHistoryOf(prompt) {
@@ -53,12 +53,12 @@ export function imageTurnOptions() {
   return { model: IMAGE_TURN_MODEL, image: true, reasoningEffort: "none" }
 }
 
-export function imageResponseBody({ created, images, prompt, revisedPrompt = "" }) {
+export function imageResponseBody({ created, images, prompt }) {
   const data = images.map((image) => {
     const entry = { b64_json: image.base64 }
     if (image.format) entry.mime_type = image.format === "jpg" ? "image/jpeg" : `image/${image.format}`
     if (image.width && image.height) entry.size = `${image.width}x${image.height}`
-    const revised = revisedPrompt || image.title || prompt
+    const revised = image.title || prompt
     if (revised) entry.revised_prompt = revised
     return entry
   })

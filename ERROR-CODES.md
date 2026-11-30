@@ -14,7 +14,7 @@
 | `needs_human_challenge` | 502 | **要人机验证**：`418 ERR_CHALLENGE`，body 带 `cd.p`（九个 tile 的 sha1，3×3「选出含鸭子的方块」）。这是**按「出口 IP + UA」**的一次性验证 | 在同一个网络的桌面 Chrome 里打开 `https://duck.ai/chat`，关掉 Continue 卡片、解一次方块，然后立刻重试。**不是限流**，重试循环没有意义 |
 | `sign_in_required` | 403 | 裸 401/403 | 上游某个功能要账号。响应带 `X-Magpie-Sign-In: kept`，不要摘账号 |
 | `upstream_unavailable` | 503 | 上游 5xx、`ERR_SERVICE_UNAVAILABLE` / `ERR_SERVICE_OFFLINE` / `ERR_EMPTY_RESPONSE` / `ERR_RESPONSE_PARSING`、连不上、DNS/代理失败 | 可重试，退避或换号 |
-| `upstream_timeout` | 504 | 整轮超过 180 秒，或握手超时 | 可重试 |
+| `upstream_timeout` | 504 | 整轮超过 180 秒，或上游请求超时 | 可重试 |
 | `upstream_error` | 502 | 无法归类的结果；`409 continuation-restart-required`；图像轮次没回任何图像帧；`ERR_IMAGE_PROCESSING` | 502 **不会**被宿主自动重试 |
 | `internal_error` | 502 | 插件自己的 bug（未捕获异常） | 看日志 |
 | `not_implemented` | 501 | 打到 `/chat/completions`、`/images/generations`、`/models` 之外的端点 | 明确告诉 agent 该端点没实现 |
@@ -41,8 +41,8 @@
   Playwright 从 `D:/AI/magpie/magpie-hub/package.json` 解析，**不写进本仓库的依赖**。
 - 插件运行时**不 import 任何浏览器代码**：`scripts/trust.mjs` 是运维工具，不是运行时依赖。
 - **换代理节点 = 换网络**：刚打开的窗口立刻作废，浏览器和插件同时失效，要重新验证。
-- `jsa` 开关（默认关）：开了以后，被 `ERR_CHALLENGE` 拒时会顺手取一次 JSA 挑战重试一次；
-  取不到就照原样把错误报出来，**绝不因为挑战失败挡住一个本来能过的请求**。
+- 插件不执行、不取、不缓存 JSA 校验值：进程内不跑上游下发的 JavaScript。`418 ERR_CHALLENGE`
+  只报 `needs_human_challenge`，让用户在同一网络的桌面 Chrome 里解一次，然后重试。
 
 ## 图像
 

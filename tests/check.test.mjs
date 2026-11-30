@@ -51,7 +51,7 @@ test("no source file in this repo carries a comment", () => {
 
 test("the scanner really sees the tricky string in the upstream module", () => {
   const source = readFileSync(join(ROOT, "src/upstream.mjs"), "utf8")
-  assert.ok(source.includes('accept: "*/*"'), "the fixture string must still be there for this test to mean anything")
+  assert.ok(source.includes("https://duck.ai/chat"), "the fixture string must still be there for this test to mean anything")
   assert.deepEqual(commentsIn(source), [])
   assert.deepEqual(commentsIn(`${source}\n// a real comment\n`).map((comment) => comment.line).length, 1)
 })
