@@ -381,6 +381,32 @@ test("the gate serialises concurrent chats, so two requests never overlap upstre
   }
 })
 
+test("each plugin instance owns its request gate, so a later instance cannot clobber it", async () => {
+  const arrivals = { slow: [], fast: [] }
+  const recording = (label) => (request, response) => {
+    arrivals[label].push(Date.now())
+    streamFrames(response, [assistant({ message: "ok" }), "[DONE]"])
+  }
+  const slow = await chatUpstream(recording("slow"), { factory: { minGapMs: 400 } })
+  const fast = await chatUpstream(recording("fast"), { factory: { minGapMs: 0 } })
+  const send = async (loader, text) =>
+    collectSSE(await chatCall(loader, { model: "gpt-6-luna", messages: [{ role: "user", content: text }] }))
+  try {
+    await Promise.all([send(slow.loader, "one"), send(slow.loader, "two")])
+    assert.equal(arrivals.slow.length, 2)
+    const slowGap = arrivals.slow[1] - arrivals.slow[0]
+    assert.ok(slowGap >= 300, `the first instance must keep its own 400 ms gate, its two calls were ${slowGap} ms apart`)
+
+    await Promise.all([send(fast.loader, "three"), send(fast.loader, "four")])
+    assert.equal(arrivals.fast.length, 2)
+    const fastGap = arrivals.fast[1] - arrivals.fast[0]
+    assert.ok(fastGap < 300, `the second instance must keep its own zero gap, its two calls were ${fastGap} ms apart`)
+  } finally {
+    await slow.upstream.close()
+    await fast.upstream.close()
+  }
+})
+
 test("cancelling a stream leaves no unhandled rejection", async () => {
   const rejections = []
   const onRejection = (reason) => rejections.push(reason)
