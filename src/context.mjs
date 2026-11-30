@@ -52,8 +52,6 @@ export const OUTPUT_TOKENS = 4_096
 
 export const IMAGE_UPLOAD_IMPLEMENTED = false
 
-export const FILE_UPLOAD_IMPLEMENTED = false
-
 export const SESSION_HEADER = "x-duckai-session"
 
 export const IMAGE_MODEL_ID = "gpt-image-2-5"
