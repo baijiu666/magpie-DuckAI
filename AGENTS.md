@@ -27,7 +27,6 @@ messages[] 数组      SSE 期望                    不发 JSA 头（挑战在�
 | `src/upstream.mjs` | 最小传输（四个头）、对话 POST、目录拉取、网络错误归一 |
 | `src/identity.mjs` | 客户端 UA：本机 Chrome 版本推导 + `trust.mjs` 落盘的身份 + 缓存/失效 |
 | `src/errors.mjs` | 错误词表、上游错误分类、`X-Magpie-Sign-In: kept` |
-| `src/usage.mjs` | 一条免登录窗口，`used` 必填 |
 | `src/throttle.mjs` | 串行闸门 + 最小间隔 + 失败退避（人机验证不触发冷却） |
 
 ## 二、上游事实（2026-11-29 实测）
@@ -105,9 +104,8 @@ body: { model: "gpt-6-luna", messages:[{role:"user",content:[{type:"text",text:"
 | 3 | 用户怎么试都 418，以为插件坏了 | 先分两级：`ERR_BN_LIMIT` = 形状/网络没通过（跑 `scripts/trust.mjs`），`ERR_CHALLENGE` = 就在等人解鸭子方块。别当成限流 |
 | 4 | 断流、取消后插件宿主进程挂掉 | `reader.cancel()` 可能同步抛，也可能异步 reject。`try/catch` 与 `.catch()` 双保险，并保证读完后不再 cancel |
 | 5 | 用户看到「模型不存在」，其实端点写错了 | 不支持的端点回 501，绝不回 404 |
-| 6 | 卡片刻度显示「剩余 100%」并把号排到路由最前 | `usage.windows[].used` 必须是有限数字 |
-| 7 | 插件行显示灰方块 | `auth.icon` 与 `package.json` 的 `magpie.icon` 必须同值 |
-| 8 | 流已经 200 之后出错，用户只看到半句 | 错误只能以 SSE 错误帧补发，随后必须发 `data: [DONE]` |
+| 6 | 插件行显示灰方块 | `auth.icon` 与 `package.json` 的 `magpie.icon` 必须同值 |
+| 7 | 流已经 200 之后出错，用户只看到半句 | 错误只能以 SSE 错误帧补发，随后必须发 `data: [DONE]` |
 | 9 | 改了代码重装行为没变 | 同版本号命中 bun 缓存。先升 `package.json` 的 `version` 再装 |
 | 10 | 上游把整段 JSON 当正文显示给用户 | 帧解析只从已知字段取文字；JSON 帧一律不进正文 |
 
