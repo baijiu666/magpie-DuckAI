@@ -42,9 +42,6 @@ const ANONYMOUS_ACCESS = "anonymous"
 const ANONYMOUS_ACCOUNT_LABEL = "免登录匿名通道"
 const NO_EXPIRY = 0
 
-let sharedRequestGate = createThrottle({ minimumGapMs: MINIMUM_GAP_MS })
-
-
 function urlOf(input) {
   if (typeof input === "string") return input
   if (input instanceof URL) return input.href
@@ -90,6 +87,7 @@ async function relayChat({
   fetchImpl,
   chatBase,
   userAgent,
+  requestGate,
 }) {
   const wantsStream = body?.stream !== false
   const includeUsage = body?.stream_options?.include_usage === true
@@ -120,7 +118,7 @@ async function relayChat({
 
   let upstreamResponse
   try {
-    await sharedRequestGate()
+    await requestGate()
     upstreamResponse = await openChatStream({
       history,
       model: model.id,
@@ -132,7 +130,7 @@ async function relayChat({
     })
   } catch (error) {
     const mapped = asApiError(error)
-    if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
+    if (mapped.retryHint) requestGate.penalise(mapped.retryHint)
     return errorResponse(mapped.status || 503, mapped.code || CODES.upstreamUnavailable, mapped.message)
   }
 
@@ -142,7 +140,7 @@ async function relayChat({
       model: model.id,
       userAgent,
     })
-    if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
+    if (mapped.retryHint) requestGate.penalise(mapped.retryHint)
     return errorResponse(
       mapped.status,
       mapped.code,
@@ -151,7 +149,7 @@ async function relayChat({
     )
   }
 
-  sharedRequestGate.recover()
+  requestGate.recover()
 
   const reader = upstreamResponse.body?.getReader?.() ?? null
   let upstreamClosed = false
@@ -205,6 +203,7 @@ async function relayImage({
   fetchImpl,
   chatBase,
   userAgent,
+  requestGate,
 }) {
   let request
   try {
@@ -217,7 +216,7 @@ async function relayImage({
   const turn = imageTurnOptions()
   let upstreamResponse
   try {
-    await sharedRequestGate()
+    await requestGate()
     upstreamResponse = await openChatStream({
       history: imageHistoryOf(request.prompt),
       model: turn.model,
@@ -230,7 +229,7 @@ async function relayImage({
     })
   } catch (error) {
     const mapped = asApiError(error)
-    if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
+    if (mapped.retryHint) requestGate.penalise(mapped.retryHint)
     return errorResponse(mapped.status || 503, mapped.code || CODES.upstreamUnavailable, mapped.message)
   }
 
@@ -240,7 +239,7 @@ async function relayImage({
       model: request.model,
       userAgent,
     })
-    if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
+    if (mapped.retryHint) requestGate.penalise(mapped.retryHint)
     return errorResponse(
       mapped.status,
       mapped.code,
@@ -249,7 +248,7 @@ async function relayImage({
     )
   }
 
-  sharedRequestGate.recover()
+  requestGate.recover()
 
   try {
     const collected = await collectImage(textChunks(upstreamResponse.body?.getReader?.() ?? null))
@@ -272,7 +271,7 @@ async function relayImage({
     })
   } catch (error) {
     const mapped = asApiError(error)
-    if (mapped.retryHint) sharedRequestGate.penalise(mapped.retryHint)
+    if (mapped.retryHint) requestGate.penalise(mapped.retryHint)
     return errorResponse(mapped.status || 502, mapped.code || CODES.upstreamError, mapped.message)
   }
 }
@@ -297,7 +296,7 @@ export const DuckAiPlugin = async (_input = {}, options = {}) => {
   const clientRejectedFloorMs = Number.isFinite(options?.clientRejectedFloorMs)
     ? Math.max(0, Number(options.clientRejectedFloorMs))
     : CLIENT_REJECTED_FLOOR_MS
-  sharedRequestGate = createThrottle({ minimumGapMs, penaltyBaseMs, penaltyCapMs, clientRejectedFloorMs })
+  const requestGate = createThrottle({ minimumGapMs, penaltyBaseMs, penaltyCapMs, clientRejectedFloorMs })
 
   let catalogueInFlight = null
 
@@ -449,6 +448,7 @@ export const DuckAiPlugin = async (_input = {}, options = {}) => {
                 fetchImpl,
                 chatBase,
                 userAgent,
+                requestGate,
               }
               return isImageRequest ? await relayImage(passthrough) : await relayChat(passthrough)
             } catch (error) {
