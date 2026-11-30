@@ -51,7 +51,6 @@ const REQUIRED = [
   "src/relay.mjs",
   "src/throttle.mjs",
   "src/upstream.mjs",
-  "src/usage.mjs",
   "tests/helpers.mjs",
   "tests/challenge.test.mjs",
   "tests/check.test.mjs",
@@ -158,7 +157,6 @@ else fail("registry-entry 缺 summary.en / summary.zh")
 const context = await import(pathToFileURL(join(ROOT, "src/context.mjs")).href)
 const models = await import(pathToFileURL(join(ROOT, "src/models.mjs")).href)
 const errors = await import(pathToFileURL(join(ROOT, "src/errors.mjs")).href)
-const usage = await import(pathToFileURL(join(ROOT, "src/usage.mjs")).href)
 const pluginModule = await import(pathToFileURL(join(ROOT, "index.mjs")).href)
 
 if (!Array.isArray(registry.providers) || registry.providers.includes(context.PROVIDER)) ok(`registry-entry 列出了 provider "${context.PROVIDER}"`)
@@ -218,10 +216,12 @@ else fail(`auth.options 还声明了 ${plugin.auth.options?.length ?? 0} 项：0
 if (Array.isArray(plugin.auth?.methods) && plugin.auth.methods.length > 0) ok("auth.methods 非空（用户能启用）")
 else fail("auth.methods 为空（用户无法启用）")
 
-for (const hook of ["loader", "usage", "refresh"]) {
+for (const hook of ["loader", "refresh"]) {
   if (typeof plugin.auth?.[hook] === "function") ok(`有 auth.${hook}`)
   else fail(`缺 auth.${hook}`)
 }
+if (plugin.auth?.usage === undefined) ok("没有 usage 钩子（免登录通道没有额度）")
+else fail("免登录通道不应声明 usage 钩子")
 
 if (typeof plugin["chat.headers"] === "function") ok("有 chat.headers 钩子")
 else fail("缺 chat.headers 钩子（x-fe-signals 的会话起点就没了）")
@@ -392,12 +392,6 @@ if (trustImports === 0) ok("运行时没有 import 运维脚本（只允许在�
 const errorBody = await (await import(pathToFileURL(join(ROOT, "src/errors.mjs")).href)).errorResponse(403, errors.CODES.signInRequired, "x")
 if (errorBody.headers.get("x-magpie-sign-in") === "kept") ok("403 自动带 X-Magpie-Sign-In: kept")
 else fail("errorResponse 的 403 没带 X-Magpie-Sign-In: kept")
-
-const usageWindow = usage.buildUsageFor()
-if (Array.isArray(usageWindow.windows) && usageWindow.windows.length === 1) ok("usage 只有一条窗口")
-else fail(`usage.windows 应该是 1 条：${usageWindow.windows?.length}`)
-if (Number.isFinite(usageWindow.windows?.[0]?.used)) ok(`usage.windows[0].used 是有限数字：${usageWindow.windows[0].used}`)
-else fail("usage.windows[0].used 必须是有限数字（否则卡片显示剩余 100% 并排到最前）")
 
 for (const rel of SOURCE_FILES) {
   const comments = commentsIn(read(rel))
