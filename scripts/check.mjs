@@ -40,7 +40,6 @@ const REQUIRED = [
   "registry-entry.json",
   "README.md",
   "AGENTS.md",
-  "HANDOFF.md",
   "ERROR-CODES.md",
   "CHANGELOG.md",
   "LICENSE",
@@ -415,7 +414,7 @@ const FORBIDDEN = [
   [/(?:api[_-]?key|secret|password)\s*[:=]\s*["'][^"']{12,}["']/i, "硬编码的凭据"],
   [/(?:TODO|FIXME|XXX placeholder|替换成你的)/, "残留占位符"],
 ]
-const SCANNED = [...SOURCE_FILES, "package.json", "registry-entry.json", "README.md", "AGENTS.md", "HANDOFF.md", "ERROR-CODES.md", "CHANGELOG.md", "scripts/probe-live.mjs", "scripts/probe-image.mjs", "scripts/trust.mjs", "tests/helpers.mjs"]
+const SCANNED = [...SOURCE_FILES, "package.json", "registry-entry.json", "README.md", "AGENTS.md", "ERROR-CODES.md", "CHANGELOG.md", "scripts/probe-live.mjs", "scripts/probe-image.mjs", "scripts/trust.mjs", "tests/helpers.mjs"]
 let secrets = 0
 for (const rel of SCANNED) {
   const text = read(rel)
