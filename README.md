@@ -43,6 +43,8 @@ magpie plugin add github:baijiu666/magpie-DuckAI
 
 ## 自检
 
+在仓库根目录运行：
+
 ```bash
 node --test
 node scripts/check.mjs
