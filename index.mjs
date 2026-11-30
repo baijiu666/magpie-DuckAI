@@ -387,7 +387,7 @@ export const DuckAiPlugin = async (_input = {}, options = {}) => {
   }
 
   return {
-    config: (cfg) => {
+    config: async (cfg) => {
       cfg.provider ??= {}
       if (cfg.provider[PROVIDER]) return cfg.provider[PROVIDER]
       cfg.provider[PROVIDER] = {

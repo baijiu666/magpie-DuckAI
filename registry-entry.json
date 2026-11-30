@@ -1,5 +1,5 @@
 {
-  "package": "magpie-duckai",
+  "package": "@baijiu666/magpie-duckai",
   "name": "Duck.ai",
   "providers": [
     "duckai"

@@ -86,7 +86,7 @@ if (failures > 0) {
 }
 
 const pkg = readJson("package.json")
-if (/^[a-z0-9][a-z0-9-]*$/.test(pkg.name)) ok(`包名是 slug：${pkg.name}`)
+if (/^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/.test(pkg.name)) ok(`包名是 slug：${pkg.name}`)
 else fail(`包名必须是 slug（不能有空格/大写）：${pkg.name}`)
 
 if (/^\d+\.\d+\.\d+/.test(pkg.version)) ok(`版本号是 semver：${pkg.version}`)
@@ -101,7 +101,7 @@ else fail("package.json 的 type 必须是 module")
 if (pkg.main === "./index.mjs" && pkg.exports === "./index.mjs") ok("main 与 exports 都指向 ./index.mjs")
 else fail(`main/exports 必须都是 ./index.mjs：${pkg.main} / ${JSON.stringify(pkg.exports)}`)
 
-for (const entry of ["index.mjs", "src", "README.md", "AGENTS.md", "ERROR-CODES.md", "CHANGELOG.md", "LICENSE", "registry-entry.json", "tests", "scripts"]) {
+for (const entry of ["index.mjs", "src", "README.md", "AGENTS.md", "ERROR-CODES.md", "CHANGELOG.md", "LICENSE", "registry-entry.json"]) {
   if (Array.isArray(pkg.files) && pkg.files.includes(entry)) ok(`files 白名单含 ${entry}`)
   else fail(`package.json 的 files 缺 ${entry}（装到用户机器上会少文件）`)
 }
