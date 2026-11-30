@@ -11,8 +11,6 @@ import {
   SDK,
 } from "./context.mjs"
 
-export const KNOWN_IDS = Object.freeze(MODELS.map((definition) => definition.id))
-
 export const IMAGE_DEFINITION = Object.freeze({
   id: IMAGE_MODEL_ID,
   name: IMAGE_MODEL_NAME,
@@ -118,10 +116,6 @@ export function modelSupportsImage(definition) {
   return IMAGE_UPLOAD_IMPLEMENTED === true && definition?.imageUpload === true
 }
 
-export function modelSupportsFiles(definition) {
-  return FILE_UPLOAD_IMPLEMENTED === true && definition?.files === true
-}
-
 export function modelName(definition) {
   return String(definition?.name ?? definition?.id ?? "")
 }
@@ -192,10 +186,5 @@ export function staticModelTable() {
 }
 
 export function providerModelTable() {
-  const table = {}
-  for (const definition of currentDefinitions()) {
-    const entry = modelEntry(definition)
-    table[entry.id] = entry
-  }
-  return table
+  return staticModelTable()
 }

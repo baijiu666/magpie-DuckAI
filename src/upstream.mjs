@@ -643,9 +643,6 @@ export function forgetChallenge() {
   rotatedChallengeHeader = ""
 }
 
-export function currentChallengeHeader() {
-  return rotatedChallengeHeader
-}
 
 function takeRotatedChallenge() {
   const value = rotatedChallengeHeader
@@ -852,7 +849,6 @@ export async function openChatStream({
   chatBase = CHAT_BASE,
   userAgent = UA,
   jsa = false,
-  startedAt = Date.now(),
   challengeHeader,
 } = {}) {
   const body = buildChatBody({ history, model, reasoningEffort, image })

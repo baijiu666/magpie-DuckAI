@@ -45,7 +45,6 @@ const NO_EXPIRY = 0
 
 let sharedRequestGate = createThrottle({ minimumGapMs: MINIMUM_GAP_MS })
 
-const sessionStarts = new Map()
 
 function urlOf(input) {
   if (typeof input === "string") return input
@@ -63,35 +62,6 @@ async function bodyTextOf(input, init) {
   if (body && typeof body.text === "function") return await body.text()
   if (input instanceof Request) return await input.text()
   return ""
-}
-
-function headerValueOf(headers, name) {
-  if (!headers) return ""
-  if (typeof headers.get === "function") return String(headers.get(name) ?? "")
-  if (Array.isArray(headers)) {
-    const found = headers.find((pair) => String(pair?.[0] ?? "").toLowerCase() === name)
-    return found ? String(found[1] ?? "") : ""
-  }
-  const found = Object.entries(headers).find(([key]) => String(key).toLowerCase() === name)
-  return found ? String(found[1] ?? "") : ""
-}
-
-function sessionIdOf(input, init) {
-  const fromInit = headerValueOf(init?.headers, SESSION_HEADER)
-  if (fromInit) return fromInit
-  if (input instanceof Request) return headerValueOf(input.headers, SESSION_HEADER)
-  return ""
-}
-
-function sessionStartedAt(sessionId) {
-  const key = String(sessionId ?? "")
-  const now = Date.now()
-  if (!key) return now
-  const started = sessionStarts.get(key)
-  if (started) return started
-  sessionStarts.set(key, now)
-  if (sessionStarts.size > 64) sessionStarts.delete(sessionStarts.keys().next().value)
-  return now
 }
 
 function reasoningEffortFor(model) {
@@ -123,7 +93,6 @@ async function relayChat({
   chatBase,
   jsa,
   userAgent,
-  sessionId,
 }) {
   const wantsStream = body?.stream !== false
   const includeUsage = body?.stream_options?.include_usage === true
@@ -165,7 +134,6 @@ async function relayChat({
       chatBase,
       jsa,
       userAgent,
-      startedAt: sessionStartedAt(sessionId),
     })
   } catch (error) {
     const mapped = asApiError(error)
@@ -244,7 +212,6 @@ async function relayImage({
   chatBase,
   jsa,
   userAgent,
-  sessionId,
 }) {
   let request
   try {
@@ -269,7 +236,6 @@ async function relayImage({
       chatBase,
       jsa,
       userAgent,
-      startedAt: sessionStartedAt(sessionId),
     })
   } catch (error) {
     const mapped = asApiError(error)
@@ -365,24 +331,29 @@ export const DuckAiPlugin = async (_input = {}, options = {}) => {
     return job
   }
 
-  const deadlineOf = (milliseconds) =>
-    new Promise((resolve) => {
-      setTimeout(() => resolve(false), milliseconds)
+  const deadlineOf = (promise, milliseconds) => {
+    let timer
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), milliseconds)
     })
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+  }
 
   const loadCatalogue = async () => {
     if (!catalogueIsStale()) return
     const job = catalogueInFlight ?? refreshCatalogue()
     let settled = false
-    job.then(
+    const tracked = job.then(
       () => {
         settled = true
+        return true
       },
       () => {
         settled = true
+        return false
       },
     )
-    await Promise.race([job.catch(() => false), deadlineOf(CATALOGUE_TIMEOUT_MS + 500)])
+    await deadlineOf(tracked, CATALOGUE_TIMEOUT_MS + 500)
     if (!settled) catalogueInFlight = null
   }
 
@@ -490,7 +461,6 @@ export const DuckAiPlugin = async (_input = {}, options = {}) => {
                 chatBase,
                 jsa,
                 userAgent,
-                sessionId: sessionIdOf(requestInput, init),
               }
               return isImageRequest ? await relayImage(passthrough) : await relayChat(passthrough)
             } catch (error) {

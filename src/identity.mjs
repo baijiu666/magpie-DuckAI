@@ -127,8 +127,3 @@ export function currentUserAgent(options) {
   return clientIdentity(options).userAgent
 }
 
-export function describeClientIdentity(options) {
-  const identity = clientIdentity(options)
-  const version = /Chrome\/([\d.]+)/.exec(identity.userAgent)?.[1] ?? "unknown"
-  return { ...identity, chromeVersion: version }
-}

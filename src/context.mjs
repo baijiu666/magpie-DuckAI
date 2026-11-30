@@ -32,11 +32,7 @@ export const MODELS_PATH = "/duckchat/v1/models"
 
 export const CHAT_PATH = "/duckchat/v1/chat"
 
-export const FE_VERSION = "serp_20261127_173856_ET-b96135e3ffc6ec5f3a03c3d2882c84a16b5a950c"
-
 export const CHAT_TIMEOUT_MS = 180_000
-
-export const HANDSHAKE_TIMEOUT_MS = 20_000
 
 export const CATALOGUE_TIMEOUT_MS = 3_000
 

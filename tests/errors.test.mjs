@@ -218,7 +218,7 @@ test("errorResponse carries the OpenAI error envelope and the sign-in hint", asy
   assert.equal(response.status, 404)
   assert.equal(response.headers.get("x-magpie-sign-in"), null)
   assert.deepEqual(await response.json(), {
-    error: { message: "no such model", type: "upstream_error", code: CODES.modelNotFound, status: 404 },
+    error: { message: "no such model", type: "not_found_error", code: CODES.modelNotFound, status: 404 },
   })
 
   for (const status of [401, 403]) {

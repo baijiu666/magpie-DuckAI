@@ -44,11 +44,20 @@ export function asApiError(error, fallbackMessage = "插件内部错误") {
   return new ApiError(message, { status: 502, code: CODES.internalError, internal: true })
 }
 
+function errorTypeOf(status, code) {
+  if (code === CODES.invalidRequest || status === 400) return "invalid_request_error"
+  if (code === CODES.modelNotFound || status === 404) return "not_found_error"
+  if (code === CODES.signInRequired || status === 401) return "authentication_error"
+  if (code === CODES.rateLimited || status === 429) return "rate_limit_error"
+  if (code === CODES.notImplemented || status === 501) return "not_implemented"
+  return "upstream_error"
+}
+
 export function errorResponse(status, code, message, headers = {}) {
   const payload = {
     error: {
       message: String(message ?? ""),
-      type: "upstream_error",
+      type: errorTypeOf(status, code),
       code,
       status,
     },
