@@ -184,6 +184,9 @@ else fail("缺 config 钩子（没有它界面不认这个 provider）")
 const cfg = {}
 await plugin.config(cfg)
 const providerCfg = cfg.provider?.[context.PROVIDER]
+const website = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).magpie.providers.duckai.website
+if (providerCfg?.website === website) ok(`config.website：${website}`)
+else fail(`config.website 应为 ${website}`)
 if (providerCfg) ok(`config 声明了 provider "${context.PROVIDER}"`)
 else fail(`config 没声明 provider "${context.PROVIDER}"`)
 

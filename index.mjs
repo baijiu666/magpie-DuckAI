@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { randomUUID } from "node:crypto"
 import {
   API_BASE,
@@ -349,15 +350,18 @@ export const DuckAiPlugin = async (_input = {}, options = {}) => {
   return {
     config: async (cfg) => {
       cfg.provider ??= {}
-      if (cfg.provider[PROVIDER]) return cfg.provider[PROVIDER]
-      cfg.provider[PROVIDER] = {
-        name: PROVIDER_NAME,
-        npm: SDK,
-        api: BASE,
-        models: staticModelTable(),
-        searches: false,
+      const PROVIDER_WEBSITE = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).magpie.providers.duckai.website
+      if (!cfg.provider[PROVIDER]) {
+        cfg.provider[PROVIDER] = {
+          name: PROVIDER_NAME,
+          npm: SDK,
+          api: BASE,
+          models: staticModelTable(),
+          searches: false,
+        }
+        void loadCatalogue()
       }
-      void loadCatalogue()
+      cfg.provider[PROVIDER].website ??= PROVIDER_WEBSITE
       return cfg.provider[PROVIDER]
     },
 
